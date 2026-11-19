@@ -110,6 +110,7 @@ test("parsePrefsForm validates selects and treats absent switches as off", () =>
   const ok = parsePrefsForm(form({ email_enabled: "on", appointment_reminders: "on", lead_preset: "day", missed_delay: "60" }));
   assert.deepEqual(ok, {
     email_enabled: true, appointment_reminders: true, medication_reminders: false, missed_med_alerts: false,
+    birthday_monthly: false, birthday_yearly: false, milk_expiring: false,
     appointment_lead_minutes: [1440], missed_med_delay_minutes: 60,
   });
   assert.throws(() => parsePrefsForm(form({ lead_preset: "weekly", missed_delay: "30" })), /appointments/);
@@ -136,7 +137,7 @@ test("the cron route only accepts the exact bearer secret", () => {
 
 const BABY = "b1";
 const baby = (overrides: Partial<BabyData> = {}): BabyData => ({
-  babyId: BABY, babyName: "Kyra",
+  babyId: BABY, babyName: "Kyra", birthDate: null, milkEntries: [],
   appointments: [{ id: "a1", title: "Checkup", starts_at: iso(60), location: "Clinic" }],
   medications: [], givenDoses: new Set(), ...overrides,
 });
@@ -185,7 +186,7 @@ test("both parents get the appointment email; a second run sends nothing new (B2
   const second = await runNotifications({ now: NOW, dry: false, deps });
   assert.equal(second.counts.sent, 0);
   assert.equal(sent.length, 2);
-  assert.ok(second.entries.every((e) => e.reason === "already_sent" || e.outcome === "skipped"));
+  assert.ok(second.items.every((e) => e.reason === "already_sent" || e.outcome === "skipped"));
 });
 
 test("dry run lists what would be sent with masked recipients, and neither sends nor logs (B1)", async () => {
@@ -195,8 +196,8 @@ test("dry run lists what would be sent with masked recipients, and neither sends
   assert.equal(sent.length, 0);
   assert.equal(log.size, 0);
   assert.equal(calls.claim, 0);
-  assert.ok(!JSON.stringify(report).includes("wife@example.com"));
-  assert.ok(!JSON.stringify(report).includes("me@example.com"));
+  assert.ok(!JSON.stringify(report).includes("@"), "a dry report never contains an email address");
+  assert.deepEqual(report.items.map((i) => i.recipients), [2], "two recipients grouped into one item");
 });
 
 test("a dose already marked Given produces no due and no missed email (B3)", async () => {
@@ -208,7 +209,7 @@ test("a dose already marked Given produces no due and no missed email (B3)", asy
   const { deps, sent } = fakeDeps({ data });
   const report = await runNotifications({ now: NOW, dry: false, deps });
   assert.equal(sent.length, 0);
-  assert.ok(report.entries.some((e) => e.reason === "already_given"));
+  assert.ok(report.items.some((e) => e.reason === "already_given"));
   const later = await runNotifications({ now: new Date(iso(30)), dry: false, deps: fakeDeps({ data }).deps });
   assert.equal(later.counts.sent, 0, "missed alert is also skipped once Given");
 });
@@ -231,15 +232,15 @@ test("master off and a kind off stop those emails, per member (B5)", async () =>
   const { deps, sent } = fakeDeps({ prefs: { wife: { email_enabled: false }, me: { appointment_reminders: false } } });
   const report = await runNotifications({ now: NOW, dry: false, deps });
   assert.equal(sent.length, 0);
-  assert.ok(report.entries.some((e) => e.reason === "master_off"));
-  assert.ok(report.entries.some((e) => e.reason === "kind_off"));
+  assert.ok(report.items.some((e) => e.reason === "master_off"));
+  assert.ok(report.items.some((e) => e.reason === "kind_off"));
 });
 
 test("turning a switch back on does not send events that were due before the change (B5)", async () => {
   const { deps, sent } = fakeDeps({ prefs: { me: { updated_at: iso(2) }, wife: { updated_at: iso(2) } } });
   const report = await runNotifications({ now: NOW, dry: false, deps });
   assert.equal(sent.length, 0);
-  assert.ok(report.entries.some((e) => e.reason === "before_prefs_change"));
+  assert.ok(report.items.some((e) => e.reason === "before_prefs_change"));
 });
 
 test("a failed send is recorded and the batch continues; the failure is retried on the next run", async () => {

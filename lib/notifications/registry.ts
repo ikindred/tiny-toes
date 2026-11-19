@@ -6,16 +6,38 @@ import {
   appointmentReminders, doseInstantsInWindow, formatDoseTime, formatLocal, isDoseGiven, leadPhrase, shiftWindow,
   type TimeWindow,
 } from "./windows.ts";
+import { birthdayAgeText, birthdayDueAt, birthdayHeadline } from "./birthdays.ts";
+import { isMilkExpiringNow } from "./milk-expiring.ts";
+import {
+  EXPIRED_MESSAGE, MILK_GUIDANCE_NOTE, describeMilk, warningLines,
+  type MilkLocation, type MilkState, type MilkThawMethod, type MilkType,
+} from "../milk.ts";
 
 export interface AppointmentRow { id: string; title: string; starts_at: string; location: string | null }
 export interface MedicationRow {
   id: string; name: string; dose: string | null; times: string[]; start_date: string; end_date: string | null; active: boolean;
 }
 
+/** An open milk quick-log as the expiring-milk kind needs it. */
+export interface MilkEntryRow {
+  id: string;
+  milk_type: MilkType;
+  milk_state: MilkState;
+  milk_location: MilkLocation | null;
+  milk_thaw_method: MilkThawMethod | null;
+  /** quick_logs.discard_by, computed and stored by lib/milk.ts */
+  discard_by: string;
+  milk_closed_at: string | null;
+}
+
 /** Everything the kinds need about one baby, loaded once per run. */
 export interface BabyData {
   babyId: string;
   babyName: string;
+  /** YYYY-MM-DD; null when the baby has no date of birth (birthday kinds then skip silently) */
+  birthDate: string | null;
+  /** Open milk notes whose discard-by is close; anything else is irrelevant to the kinds */
+  milkEntries: MilkEntryRow[];
   appointments: AppointmentRow[];
   medications: MedicationRow[];
   /** med_logs rows as "medicationId|date|time" keys */
@@ -31,6 +53,8 @@ export interface DueItem {
   scheduledFor: Date;
   /** The moment the email should go out. */
   dueAt: Date;
+  /** Human-readable dedupe label for reports, e.g. "birthday_monthly:<baby>:3". Defaults to kind:ref:time. */
+  label?: string;
   payload: Record<string, unknown>;
 }
 
@@ -41,6 +65,11 @@ export interface RenderedEmail { subject: string; html: string; text: string }
 export interface NotificationKind {
   id: NotificationKindId;
   prefFlag: PrefFlag;
+  /**
+   * Whether events due before the member last saved their settings are skipped. True (the default) suits
+   * short-window kinds; date-based kinds that stay relevant all day set it to false.
+   */
+  appliesChangeGate?: boolean;
   findDue(context: FindContext): { items: DueItem[]; skipped: SkippedItem[] };
   render(item: DueItem, env: RenderEnv): RenderedEmail;
 }
@@ -57,7 +86,7 @@ function brandedEmail(env: RenderEnv, options: {
     ctaLabel: options.ctaLabel,
     ctaUrl: `${env.appUrl}${options.path}`,
     footerNote: `You're getting this because you're a member of ${env.babyName}'s diary.`,
-    footerLink: { label: "Manage notifications", url: `${env.appUrl}/settings` },
+    footerLink: { label: "Manage notifications", url: `${env.appUrl}/settings/notifications` },
   });
   return { subject: options.subject, html, text };
 }
@@ -177,9 +206,96 @@ const missedMedicationKind: NotificationKind = {
   },
 };
 
+
+// ---- 4 and 5. birthday_monthly / birthday_yearly ----
+
+function birthdayKind(id: "birthday_monthly" | "birthday_yearly", prefFlag: PrefFlag): NotificationKind {
+  return {
+    id, prefFlag, appliesChangeGate: false,
+    findDue({ window, data, utcOffset }) {
+      // Date-based, not window-based: due from 08:00 local on the milestone date until the dedupe row exists.
+      const due = birthdayDueAt(data.birthDate, window.to, utcOffset);
+      if (!due || due.milestone.kind !== id) return { items: [], skipped: [] };
+      const number = due.milestone.kind === "birthday_monthly" ? due.milestone.months : due.milestone.years;
+      return {
+        items: [{
+          kind: id, refId: data.babyId, scheduledFor: due.dueAt, dueAt: due.dueAt,
+          label: `${id}:${data.babyId}:${number}`,
+          payload: { milestone: due.milestone, birthDate: data.birthDate, date: due.date },
+        }],
+        skipped: [],
+      };
+    },
+    render(item, env) {
+      const { milestone, birthDate, date } = item.payload as {
+        milestone: Parameters<typeof birthdayHeadline>[1]; birthDate: string; date: string;
+      };
+      const headline = birthdayHeadline(env.babyName, milestone);
+      return brandedEmail(env, {
+        subject: headline,
+        title: headline,
+        paragraphs: [
+          `That makes ${env.babyName} ${birthdayAgeText(birthDate, date)}.`,
+          "A good day to write down a memory or add a photo to the diary.",
+        ],
+        ctaLabel: "Open the diary", path: "/diary",
+      });
+    },
+  };
+}
+
+const birthdayMonthlyKind = birthdayKind("birthday_monthly", "birthdayMonthly");
+const birthdayYearlyKind = birthdayKind("birthday_yearly", "birthdayYearly");
+
+// ---- 6. milk_expiring ----
+
+const milkExpiringKind: NotificationKind = {
+  id: "milk_expiring",
+  prefFlag: "milkExpiring",
+  appliesChangeGate: false,
+  findDue({ window, data }) {
+    const now = window.to;
+    const items: DueItem[] = [];
+    for (const entry of data.milkEntries) {
+      const discardBy = new Date(entry.discard_by);
+      const candidate = { discardBy, location: entry.milk_location, isClosed: entry.milk_closed_at !== null };
+      if (!isMilkExpiringNow(candidate, now)) continue;
+      // The discard-by time is part of the key, so editing it later can alert again.
+      items.push({
+        kind: "milk_expiring", refId: entry.id, scheduledFor: discardBy, dueAt: now,
+        label: `milk_expiring:${entry.id}:${discardBy.toISOString()}`,
+        payload: {
+          type: entry.milk_type, state: entry.milk_state, location: entry.milk_location,
+          thawMethod: entry.milk_thaw_method, discardBy: entry.discard_by,
+        },
+      });
+    }
+    return { items, skipped: [] };
+  },
+  render(item, env) {
+    const p = item.payload as {
+      type: MilkType; state: MilkState; location: MilkLocation | null; thawMethod: MilkThawMethod | null; discardBy: string;
+    };
+    const selection = { type: p.type, state: p.state, location: p.location, thawMethod: p.thawMethod };
+    return brandedEmail(env, {
+      subject: `${env.babyName}: milk needs to be used soon`,
+      title: "Milk expires soon",
+      paragraphs: [
+        `${describeMilk(selection)} has to be discarded by ${formatLocal(new Date(p.discardBy), env.timeZone)}.`,
+        ...warningLines(selection).map((w) => w.message),
+        `When the time is up: ${EXPIRED_MESSAGE}`,
+        MILK_GUIDANCE_NOTE,
+      ],
+      ctaLabel: "Open Quick notes", path: "/quick",
+    });
+  },
+};
+
 /**
- * The registry the sender iterates. To add a kind later (a stub, NOT implemented here):
- *   const birthdayKind: NotificationKind = { id: "birthday_monthly", prefFlag: "...", findDue(ctx) {...}, render(item, env) {...} };
- * then add its id to NotificationKindId, its flag to the prefs, and append it below. dispatch.ts needs no change.
+ * The registry the sender iterates. To add a kind later: write a NotificationKind { id, prefFlag, findDue, render },
+ * add its id to NotificationKindId and its flag to the prefs (prefs.ts, plus a boolean column), and append it below.
+ * dispatch.ts needs no change.
  */
-export const NOTIFICATION_KINDS: readonly NotificationKind[] = [appointmentKind, medicationDueKind, missedMedicationKind];
+export const NOTIFICATION_KINDS: readonly NotificationKind[] = [
+  appointmentKind, medicationDueKind, missedMedicationKind, birthdayMonthlyKind, birthdayYearlyKind, milkExpiringKind,
+];

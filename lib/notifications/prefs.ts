@@ -1,13 +1,18 @@
 // Notification preferences: defaults, resolution at send time, and the settings-form parsing. Pure.
 
-export type NotificationKindId = "appointment_reminder" | "medication_due" | "missed_medication";
-export type PrefFlag = "appointmentReminders" | "medicationReminders" | "missedMedAlerts";
+export type NotificationKindId =
+  | "appointment_reminder" | "medication_due" | "missed_medication" | "birthday_monthly" | "birthday_yearly" | "milk_expiring";
+export type PrefFlag =
+  | "appointmentReminders" | "medicationReminders" | "missedMedAlerts" | "birthdayMonthly" | "birthdayYearly" | "milkExpiring";
 
 export interface NotificationPrefs {
   emailEnabled: boolean;
   appointmentReminders: boolean;
   medicationReminders: boolean;
   missedMedAlerts: boolean;
+  birthdayMonthly: boolean;
+  birthdayYearly: boolean;
+  milkExpiring: boolean;
   appointmentLeadMinutes: number[];
   missedMedDelayMinutes: number;
   /** When the row was last saved; null for the all-defaults case (no row). */
@@ -20,6 +25,9 @@ export interface PrefsRow {
   appointment_reminders?: boolean | null;
   medication_reminders?: boolean | null;
   missed_med_alerts?: boolean | null;
+  birthday_monthly?: boolean | null;
+  birthday_yearly?: boolean | null;
+  milk_expiring?: boolean | null;
   appointment_lead_minutes?: number[] | null;
   missed_med_delay_minutes?: number | null;
   updated_at?: string | null;
@@ -33,6 +41,9 @@ export const DEFAULT_PREFS: NotificationPrefs = {
   appointmentReminders: true,
   medicationReminders: true,
   missedMedAlerts: true,
+  birthdayMonthly: true,
+  birthdayYearly: true,
+  milkExpiring: true,
   appointmentLeadMinutes: [...DEFAULT_LEAD_MINUTES],
   missedMedDelayMinutes: DEFAULT_MISSED_DELAY_MINUTES,
   updatedAt: null,
@@ -47,6 +58,9 @@ export function resolvePrefs(row: PrefsRow | null | undefined): NotificationPref
     appointmentReminders: row.appointment_reminders ?? true,
     medicationReminders: row.medication_reminders ?? true,
     missedMedAlerts: row.missed_med_alerts ?? true,
+    birthdayMonthly: row.birthday_monthly ?? true,
+    birthdayYearly: row.birthday_yearly ?? true,
+    milkExpiring: row.milk_expiring ?? true,
     appointmentLeadMinutes: row.appointment_lead_minutes ? [...row.appointment_lead_minutes] : [...DEFAULT_LEAD_MINUTES],
     missedMedDelayMinutes: row.missed_med_delay_minutes ?? DEFAULT_MISSED_DELAY_MINUTES,
     updatedAt: updatedAt && !Number.isNaN(updatedAt.getTime()) ? updatedAt : null,
@@ -57,15 +71,25 @@ export type SkipReason = "master_off" | "kind_off" | "before_prefs_change" | "al
 
 /**
  * Why a notification due at `dueAt` must not be sent to this member, or null to send it.
- * Prefs are read at SEND time. Anything due before the member last saved their settings is skipped, so
- * turning a switch back on never delivers a backlog of past events.
+ * This is the single preference gate, applied by the sender for every kind. A user with no prefs row counts as
+ * enabled. Master off blocks everything; otherwise the kind's own toggle decides. Nothing is written to the
+ * log for a preference skip, so turning a toggle back on still lets a still-relevant event send.
+ *
+ * For window-based kinds (appointments, doses) anything due before the member last saved their settings is also
+ * skipped, so re-enabling never delivers a backlog. Date-based kinds (birthdays, milk) pass
+ * `isChangeGateApplied: false` because they stay relevant all day.
  */
-export function prefSkipReason(prefs: NotificationPrefs, flag: PrefFlag, dueAt: Date): SkipReason | null {
+export function prefSkipReason(
+  prefs: NotificationPrefs, flag: PrefFlag, dueAt: Date, isChangeGateApplied = true,
+): SkipReason | null {
   if (!prefs.emailEnabled) return "master_off";
   if (!prefs[flag]) return "kind_off";
-  if (prefs.updatedAt && dueAt.getTime() < prefs.updatedAt.getTime()) return "before_prefs_change";
+  if (isChangeGateApplied && prefs.updatedAt && dueAt.getTime() < prefs.updatedAt.getTime()) return "before_prefs_change";
   return null;
 }
+
+/** Skip reasons that mean "the member chose not to receive this", as opposed to "nothing to send". */
+export const PREFERENCE_SKIP_REASONS: readonly SkipReason[] = ["master_off", "kind_off", "before_prefs_change"];
 
 // ---- Settings form ----
 
@@ -86,7 +110,7 @@ export function leadPresetIdFor(minutes: readonly number[]): string {
 
 /** One row per notification kind on the settings page. Add an entry here to add a toggle later. */
 export const NOTIFICATION_ROWS: readonly {
-  field: "appointment_reminders" | "medication_reminders" | "missed_med_alerts";
+  field: "appointment_reminders" | "medication_reminders" | "missed_med_alerts" | "birthday_monthly" | "birthday_yearly" | "milk_expiring";
   flag: PrefFlag;
   title: string;
   description: string;
@@ -97,6 +121,12 @@ export const NOTIFICATION_ROWS: readonly {
     description: "An email at each scheduled dose time, unless it's already marked Given." },
   { field: "missed_med_alerts", flag: "missedMedAlerts", title: "Missed medication",
     description: "An email when a dose still isn't marked Given a little after it was due." },
+  { field: "birthday_monthly", flag: "birthdayMonthly", title: "Monthly birthdays",
+    description: "An email on each monthly birthday during the first year." },
+  { field: "birthday_yearly", flag: "birthdayYearly", title: "Yearly birthday",
+    description: "An email on every birthday from the first onward." },
+  { field: "milk_expiring", flag: "milkExpiring", title: "Milk expiring",
+    description: "An email about 30 minutes before open milk has to be discarded." },
 ];
 
 export interface PrefsUpdate {
@@ -104,6 +134,9 @@ export interface PrefsUpdate {
   appointment_reminders: boolean;
   medication_reminders: boolean;
   missed_med_alerts: boolean;
+  birthday_monthly: boolean;
+  birthday_yearly: boolean;
+  milk_expiring: boolean;
   appointment_lead_minutes: number[];
   missed_med_delay_minutes: number;
 }
@@ -120,6 +153,9 @@ export function parsePrefsForm(get: (name: string) => string | null): PrefsUpdat
     appointment_reminders: isOn("appointment_reminders"),
     medication_reminders: isOn("medication_reminders"),
     missed_med_alerts: isOn("missed_med_alerts"),
+    birthday_monthly: isOn("birthday_monthly"),
+    birthday_yearly: isOn("birthday_yearly"),
+    milk_expiring: isOn("milk_expiring"),
     appointment_lead_minutes: [...preset.minutes],
     missed_med_delay_minutes: delay,
   };

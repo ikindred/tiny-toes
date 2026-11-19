@@ -4,7 +4,8 @@ import { sendEmail } from "../email";
 import { TZ, TZ_OFFSET } from "../baby";
 import { doseKey, localDateOf, type LogKey, type TimeWindow } from "./windows";
 import type { NotifyDeps } from "./dispatch";
-import type { AppointmentRow, BabyData, MedicationRow } from "./registry";
+import type { AppointmentRow, BabyData, MedicationRow, MilkEntryRow } from "./registry";
+import { MILK_EXPIRING_LEAD_MS } from "./milk-expiring";
 import type { PrefsRow } from "./prefs";
 
 const MIN_MS = 60_000;
@@ -46,22 +47,30 @@ export function createNotifyDeps(appUrl: string): NotifyDeps {
 
     async loadBabyData(babyId: string, window: TimeWindow): Promise<BabyData> {
       const horizon = new Date(window.to.getTime() + APPOINTMENT_HORIZON_MS).toISOString();
-      const [baby, appointments, medications, doseLogs] = await Promise.all([
-        admin.from("babies").select("name").eq("id", babyId).maybeSingle(),
+      const milkUntil = new Date(window.to.getTime() + MILK_EXPIRING_LEAD_MS).toISOString();
+      const [baby, appointments, medications, doseLogs, milk] = await Promise.all([
+        admin.from("babies").select("name,birth_date").eq("id", babyId).maybeSingle(),
         admin.from("appointments").select("id,title,starts_at,location").eq("baby_id", babyId)
           .gt("starts_at", window.from.toISOString()).lte("starts_at", horizon),
         admin.from("medications").select("id,name,dose,times,start_date,end_date,active").eq("baby_id", babyId).eq("active", true),
         admin.from("med_logs").select("medication_id,scheduled_for,scheduled_time").eq("baby_id", babyId)
           .gte("scheduled_for", localDateOf(new Date(window.from.getTime() - DOSE_DATE_PADDING_MS), TZ_OFFSET))
           .lte("scheduled_for", localDateOf(new Date(window.to.getTime() + DOSE_DATE_PADDING_MS), TZ_OFFSET)),
+        // Open milk whose discard-by falls inside the expiring window (the kind re-checks the exact window).
+        admin.from("quick_logs").select("id,milk_type,milk_state,milk_location,milk_thaw_method,discard_by,milk_closed_at")
+          .eq("baby_id", babyId).eq("kind", "milk").is("milk_closed_at", null)
+          .gt("discard_by", window.to.toISOString()).lte("discard_by", milkUntil),
       ]);
       must(baby.error, "read babies");
       must(appointments.error, "read appointments");
       must(medications.error, "read medications");
       must(doseLogs.error, "read med_logs");
+      must(milk.error, "read milk notes");
       return {
         babyId,
         babyName: (baby.data?.name as string | undefined) ?? "Your baby",
+        birthDate: (baby.data?.birth_date as string | null | undefined) ?? null,
+        milkEntries: (milk.data ?? []) as MilkEntryRow[],
         appointments: (appointments.data ?? []) as AppointmentRow[],
         medications: (medications.data ?? []) as MedicationRow[],
         givenDoses: new Set((doseLogs.data ?? []).map((l) => doseKey(l.medication_id as string, l.scheduled_for as string, l.scheduled_time as string))),

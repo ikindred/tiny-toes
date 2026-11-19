@@ -57,6 +57,19 @@ Test locally (needs the dev server running; `dry=1` sends and logs nothing):
 ```
 curl -H "Authorization: Bearer $CRON_SECRET" "localhost:3000/api/cron/notify?dry=1"
 ```
+To test birthdays or milk without waiting, add `asOf` (an ISO time). It only works together with `dry=1`; a real run always
+uses the real clock. For example, 08:05 Manila time on a monthly birthday:
+```
+curl -H "Authorization: Bearer $CRON_SECRET" "localhost:3000/api/cron/notify?dry=1&asOf=2026-12-19T00:05:00Z"
+```
+The dry report lists one item per kind with the baby, the dedupe key and the recipient count (never addresses), plus how many
+were skipped by preference.
+
+Kinds: appointment reminders, medication due, missed medication, monthly birthdays (months 1 to 11, 08:00 Manila time on the
+day-of-month, or the last day of a shorter month), yearly birthday (every birthday from the first; Feb 29 babies use Feb 28 in
+non-leap years) and milk expiring (about 30 minutes before open milk's discard-by time; freezer stock is skipped).
+Each parent controls these under **Notifications** (`/settings/notifications`).
+
 Without the correct bearer secret the route answers 401. A real run (without `?dry=1`) emails whatever is due in the last 15
 minutes; running it twice sends nothing new, because each reminder is claimed in `notification_log` before it is sent.
 
