@@ -22,7 +22,7 @@ export async function saveNotificationPrefs(f: FormData): Promise<ActionResult> 
       .upsert({ user_id: user.id, baby_id: baby.id, ...update }, { onConflict: "user_id,baby_id" })
       .select("user_id");
     if (error || !data?.length) throw new Error("Couldn't save your settings. Please try again.");
-    revalidatePath("/settings");
+    revalidatePath("/settings/notifications");
   });
 }
 
@@ -48,7 +48,7 @@ export async function sendTestNotification(): Promise<ActionResult> {
       preheader: "This is a test notification email.",
       paragraphs: ["This is a test email from Tiny Toes. Reminders for appointments and medications will look like this."],
       ctaLabel: "Open Tiny Toes", ctaUrl: `${appUrl}/`,
-      footerLink: { label: "Manage notifications", url: `${appUrl}/settings` },
+      footerLink: { label: "Manage notifications", url: `${appUrl}/settings/notifications` },
     });
     const result = await sendEmail({ to, subject: "Tiny Toes test notification", html, text });
     if (!result.ok) throw new Error(result.error);

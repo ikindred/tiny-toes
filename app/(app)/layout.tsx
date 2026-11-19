@@ -32,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </span>
             <div className="flex items-center gap-1 lg:hidden">
               <Link href="/family" className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-muted underline">Family</Link>
-              <Link href="/settings" className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-muted underline">Notifications</Link>
+              <Link href="/settings/notifications" className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-muted underline">Notifications</Link>
               <SignOutButton variant="link" />
             </div>
           </div>

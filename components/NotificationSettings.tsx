@@ -3,7 +3,7 @@ import { useId, useState } from "react";
 import GuardedForm from "./GuardedForm";
 import SubmitButton from "./SubmitButton";
 import { useGuardedAction } from "./pending";
-import { ghostBtn, inputCls } from "./ui";
+import { Card, ghostBtn, inputCls } from "./ui";
 import { saveNotificationPrefs, sendTestNotification } from "@/app/(app)/settings/actions";
 import {
   LEAD_PRESETS, MISSED_DELAY_OPTIONS, NOTIFICATION_ROWS, type PrefFlag,
@@ -18,48 +18,64 @@ export interface NotificationSettingsInitial {
 
 const PAUSED_MESSAGE = "All notification emails are paused.";
 
-/** Notification settings: a master switch, one row per kind (data-driven), two selects, Save and a test email. */
+/**
+ * Notification settings: a top card with the master switch and the address emails go to, then a list card with one
+ * row per kind (data-driven). Paused (master off) dims the list but keeps every saved value.
+ */
 export default function NotificationSettings({ initial, email }: { initial: NotificationSettingsInitial; email: string }) {
   const [isEnabled, setIsEnabled] = useState(initial.emailEnabled);
   const [flags, setFlags] = useState(initial.flags);
   const [leadPresetId, setLeadPresetId] = useState(initial.leadPresetId);
   const [delay, setDelay] = useState(initial.missedDelayMinutes);
+  const [isSaved, setIsSaved] = useState(false);
   const isPaused = !isEnabled;
+
+  // Any edit after a save clears the "saved" confirmation.
+  const edit = <T,>(apply: (value: T) => void) => (value: T) => { setIsSaved(false); apply(value); };
 
   return (
     <div className="space-y-4">
-      <GuardedForm action={saveNotificationPrefs} resetOnSuccess={false} className="space-y-3">
+      <GuardedForm action={saveNotificationPrefs} resetOnSuccess={false} onSuccess={() => setIsSaved(true)} className="space-y-3.5">
         {isEnabled && <input type="hidden" name="email_enabled" value="on" />}
         <input type="hidden" name="lead_preset" value={leadPresetId} />
         <input type="hidden" name="missed_delay" value={delay} />
         {NOTIFICATION_ROWS.map((row) => flags[row.flag] && <input key={row.field} type="hidden" name={row.field} value="on" />)}
 
-        <SwitchRow title="Email notifications" description="The master switch for reminder emails." isOn={isEnabled} onChange={setIsEnabled} />
-        {isPaused && <p role="status" className="rounded-2xl bg-butter px-3.5 py-2.5 text-[13px] font-bold text-[#6b4a00]">{PAUSED_MESSAGE}</p>}
+        <Card title="Email notifications" icon="bell" tone="blush">
+          <SwitchRow title="Email notifications" description="The master switch for every reminder email below."
+            isOn={isEnabled} onChange={edit(setIsEnabled)} />
+          <p className="px-1 text-[13px] font-semibold text-muted">
+            Sent to <span className="break-all font-extrabold text-ink">{email}</span>
+          </p>
+          {isPaused && <p role="status" className="rounded-2xl bg-butter px-3.5 py-2.5 text-[13px] font-bold text-[#6b4a00]">{PAUSED_MESSAGE}</p>}
+        </Card>
 
-        <div className={`space-y-3 ${isPaused ? "opacity-50" : ""}`}>
-          {NOTIFICATION_ROWS.map((row) => (
-            <div key={row.field} className="space-y-2">
-              <SwitchRow title={row.title} description={row.description} isOn={flags[row.flag]} isDisabled={isPaused}
-                onChange={(next) => setFlags((current) => ({ ...current, [row.flag]: next }))} />
-              {row.field === "appointment_reminders" && (
-                <SelectRow label="Remind me" value={leadPresetId} isDisabled={isPaused || !flags[row.flag]} onChange={setLeadPresetId}>
-                  {LEAD_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                </SelectRow>
-              )}
-              {row.field === "missed_med_alerts" && (
-                <SelectRow label="Wait" value={String(delay)} isDisabled={isPaused || !flags[row.flag]} onChange={(v) => setDelay(Number(v))}>
-                  {MISSED_DELAY_OPTIONS.map((m) => <option key={m} value={m}>{m} minutes after the dose is due</option>)}
-                </SelectRow>
-              )}
-            </div>
-          ))}
-        </div>
+        <Card title="What to send" icon="check" tone="mint">
+          <div className={`space-y-3 ${isPaused ? "opacity-50" : ""}`}>
+            {NOTIFICATION_ROWS.map((row) => (
+              <div key={row.field} className="space-y-2">
+                <SwitchRow title={row.title} description={row.description} isOn={flags[row.flag]} isDisabled={isPaused}
+                  onChange={edit((next: boolean) => setFlags((current) => ({ ...current, [row.flag]: next })))} />
+                {row.field === "appointment_reminders" && (
+                  <SelectRow label="Remind me" value={leadPresetId} isDisabled={isPaused || !flags[row.flag]} onChange={edit(setLeadPresetId)}>
+                    {LEAD_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </SelectRow>
+                )}
+                {row.field === "missed_med_alerts" && (
+                  <SelectRow label="Wait" value={String(delay)} isDisabled={isPaused || !flags[row.flag]} onChange={edit((v: string) => setDelay(Number(v)))}>
+                    {MISSED_DELAY_OPTIONS.map((m) => <option key={m} value={m}>{m} minutes after the dose is due</option>)}
+                  </SelectRow>
+                )}
+              </div>
+            ))}
+          </div>
 
-        <p className="text-xs font-semibold text-muted">
-          Invitation and sign-in emails always send, even when notifications are off.
-        </p>
-        <SubmitButton pendingLabel="Saving…">Save settings</SubmitButton>
+          <p className="text-xs font-semibold text-muted">
+            Invitation and sign-in emails always send, even when notifications are off.
+          </p>
+          <SubmitButton pendingLabel="Saving…">Save settings</SubmitButton>
+          {isSaved && <p role="status" className="text-sm font-bold text-teal">Settings saved.</p>}
+        </Card>
       </GuardedForm>
 
       <TestEmail email={email} />
