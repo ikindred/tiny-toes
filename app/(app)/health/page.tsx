@@ -1,0 +1,80 @@
+import { requireBaby, signUrls, todayStr } from "@/lib/baby";
+import { Card, Details, Field, btnCls, ghostBtn, inputCls, fmtDate } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import PhotoPicker from "@/components/PhotoPicker";
+import { addDoctorNote, addMedication, deleteRow, stopMedication } from "../actions";
+
+const Heading = ({ children }: { children: React.ReactNode }) => (
+  <h2 className="px-1.5 pt-1 md:col-span-2 font-display text-xl font-semibold">{children}</h2>
+);
+
+export default async function Health() {
+  const { supabase, baby } = await requireBaby();
+  const [notes, meds] = await Promise.all([
+    supabase.from("doctor_notes").select("*").eq("baby_id", baby.id).order("visit_date", { ascending: false }),
+    supabase.from("medications").select("*").eq("baby_id", baby.id).order("active", { ascending: false }).order("created_at", { ascending: false }),
+  ]);
+  const urls = await signUrls(supabase, (notes.data ?? []).flatMap((n) => n.file_paths));
+
+  return (
+    <>
+      <Heading>Medications</Heading>
+      <Details summary="Schedule a medication">
+        <form action={addMedication} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Name"><input name="name" required className={inputCls} /></Field>
+            <Field label="Dose"><input name="dose" className={inputCls} placeholder="2.5 mL" /></Field>
+          </div>
+          <Field label="Times daily (24h, comma-separated)"><input name="times" className={inputCls} placeholder="08:00, 20:00" /></Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Start"><input type="date" name="start_date" defaultValue={todayStr()} className={inputCls} /></Field>
+            <Field label="End (optional)"><input type="date" name="end_date" className={inputCls} /></Field>
+          </div>
+          <Field label="Notes"><input name="notes" className={inputCls} placeholder="With food, shake well…" /></Field>
+          <button className={btnCls}>Save</button>
+        </form>
+      </Details>
+      {(meds.data ?? []).map((m) => (
+        <Card key={m.id} title={m.name} icon="pill" tone={m.active ? "mint" : "lav"}
+          right={<span className="text-xs font-bold text-muted">{m.active ? "active" : "stopped"}</span>}>
+          <p className="text-sm font-bold">{m.dose} · {(m.times as string[]).join(", ") || "no times"} · from {fmtDate(m.start_date)}{m.end_date && ` to ${fmtDate(m.end_date)}`}</p>
+          {m.notes && <p className="text-[13px] font-semibold text-muted">{m.notes}</p>}
+          <div className="flex gap-2">
+            {m.active && <form action={stopMedication}><input type="hidden" name="id" value={m.id} /><button className={ghostBtn}>Stop</button></form>}
+            <form action={deleteRow}><input type="hidden" name="table" value="medications" /><input type="hidden" name="id" value={m.id} /><button className={ghostBtn}>Delete</button></form>
+          </div>
+        </Card>
+      ))}
+
+      <Heading>Doctor notes</Heading>
+      <Details summary="Add doctor's note">
+        <form action={addDoctorNote} className="space-y-3">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Visit date"><input type="date" name="visit_date" defaultValue={todayStr()} className={inputCls} /></Field>
+            <Field label="Doctor"><input name="doctor" className={inputCls} /></Field>
+          </div>
+          <Field label="Clinic / hospital"><input name="clinic" className={inputCls} /></Field>
+          <Field label="Summary / diagnosis"><textarea name="summary" required rows={3} className={inputCls} /></Field>
+          <Field label="Instructions & follow-up"><textarea name="instructions" rows={3} className={inputCls} /></Field>
+          <PhotoPicker babyId={baby.id} name="files" label="Attach prescriptions & results" accept="image/*,application/pdf" />
+          <button className={btnCls}>Save note</button>
+        </form>
+      </Details>
+      {(notes.data ?? []).map((n) => (
+        <Card key={n.id} title={`${fmtDate(n.visit_date)}${n.doctor ? ` · ${n.doctor}` : ""}`} icon="diary" tone="lav"
+          right={n.clinic ? <span className="text-xs font-bold text-muted">{n.clinic}</span> : undefined}>
+          <p className="whitespace-pre-wrap text-sm font-semibold leading-relaxed">{n.summary}</p>
+          {n.instructions && <p className="whitespace-pre-wrap rounded-2xl bg-butter px-3.5 py-2.5 text-sm font-bold leading-relaxed text-[#6b4a00]">{n.instructions}</p>}
+          {n.file_paths.length > 0 && (
+            <ul className="flex flex-wrap gap-2 text-xs font-bold">
+              {n.file_paths.map((p: string, i: number) => urls[p] && (
+                <li key={p}><a href={urls[p]} target="_blank" className="inline-flex items-center gap-1.5 rounded-full bg-blush px-3 py-2 text-berry-ink"><Icon name="clip" size={14} />Attachment {i + 1}</a></li>
+              ))}
+            </ul>
+          )}
+          <form action={deleteRow}><input type="hidden" name="table" value="doctor_notes" /><input type="hidden" name="id" value={n.id} /><button className={ghostBtn}>Delete</button></form>
+        </Card>
+      ))}
+    </>
+  );
+}
