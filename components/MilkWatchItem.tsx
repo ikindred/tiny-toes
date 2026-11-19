@@ -5,9 +5,10 @@ import { Icon } from "./icons";
 import { useConfirm } from "./ConfirmDialog";
 import { useNow } from "./useNow";
 import { useGuardedAction } from "./pending";
+import { discardByLabel, formatTimeLeft } from "@/lib/milk-time";
 import { closeMilkLog } from "@/app/(app)/actions";
 import {
-  DATE_DISPLAY_THRESHOLD_MS, EXPIRED_MESSAGE, FREEZER_PAST_BEST_MESSAGE, formatRemaining, milkStatus,
+  DATE_DISPLAY_THRESHOLD_MS, EXPIRED_MESSAGE, FREEZER_PAST_BEST_MESSAGE, milkStatus,
   type MilkResult, type MilkStatus, type WarningLine,
 } from "@/lib/milk";
 
@@ -39,9 +40,9 @@ async function requestClose(id: string, reason: CloseReason): Promise<MilkResult
 
 /** One open milk note: live countdown, status text + color, and Finished / Discarded actions. */
 export default function MilkWatchItem({
-  id, discardBy, discardLabel, useByLabel, isFrozen, warnings, summary, clockText, note, photoUrls, editSheet,
+  id, discardBy, discardLabel, useByLabel, timeZone, isFrozen, warnings, summary, clockText, note, photoUrls, editSheet,
 }: {
-  id: string; discardBy: string; discardLabel: string; useByLabel: string; isFrozen: boolean; warnings: WarningLine[];
+  id: string; discardBy: string; discardLabel: string; useByLabel: string; timeZone: string; isFrozen: boolean; warnings: WarningLine[];
   summary: string; clockText: string; note: string | null; photoUrls: string[]; editSheet: ReactNode;
 }) {
   const now = useNow();
@@ -54,8 +55,8 @@ export default function MilkWatchItem({
   const statusText = !view ? "Checking…"
     : view.status === "expired" ? (isFrozen ? FREEZER_PAST_BEST_MESSAGE : "Expired · Discard now")
     : isDateShown ? `OK · Use by ${useByLabel}`
-    : view.status === "soon" ? `Use soon · ${formatRemaining(view.remainingMs)} left`
-    : `OK · ${formatRemaining(view.remainingMs)} left`;
+    : view.status === "soon" ? `Use soon · ${formatTimeLeft(view.remainingMs)}`
+    : `OK · ${formatTimeLeft(view.remainingMs)}`;
 
   async function close(reason: CloseReason) {
     await run(() => requestClose(id, reason));
@@ -84,7 +85,7 @@ export default function MilkWatchItem({
         </div>
         <span className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${style}`}>{statusText}</span>
       </div>
-      {!isDateShown && <p className="text-sm font-bold">{isFrozen ? "Use by" : "Discard by"} {discardLabel}</p>}
+      {!isDateShown && <p className="text-sm font-bold">{isFrozen ? "Use by" : "Discard by"} {isFrozen || now === null ? discardLabel : discardByLabel(new Date(discardBy), new Date(now), timeZone)}</p>}
       {view?.status === "expired" && !isFrozen && (
         <p className="flex gap-2 text-[13px] font-extrabold text-berry-ink">
           <Icon name="alert" size={18} className="flex-none" />{EXPIRED_MESSAGE}

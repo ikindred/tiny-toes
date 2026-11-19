@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { requireBaby, TZ_OFFSET } from "@/lib/baby";
 import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
 import { computeDiscardBy, parseMilkSelection, type MilkResult } from "@/lib/milk";
+import { assertNotFuture } from "@/lib/milk-time";
 import { runAction, type ActionResult } from "@/lib/action-result";
 
 const s = (f: FormData, k: string) => {
@@ -305,6 +306,8 @@ function milkFields(f: FormData) {
     thawMethod: s(f, "milk_thaw_method"),
   });
   const loggedAt = localToIso(s(f, "logged_at"));
+  // Never trust the client's date: a "time pumped" in the future would push discard-by days out.
+  assertNotFuture(new Date(loggedAt), new Date());
   return {
     milk_type: selection.type, milk_state: selection.state, milk_location: selection.location,
     milk_thaw_method: selection.thawMethod ?? null,

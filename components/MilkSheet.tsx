@@ -7,6 +7,7 @@ import ExistingPhotos from "./ExistingPhotos";
 import { addMilkLog, updateMilkLog } from "@/app/(app)/actions";
 import MilkHelpSheet from "./MilkHelpSheet";
 import { useGuardedAction, usePending } from "./pending";
+import { FUTURE_SKEW_MS, resolveLoggedAtInput } from "@/lib/milk-time";
 import {
   FREEZER_HELPER_TEXT, MILK_GUIDANCE_NOTE, MILK_LOCATIONS, MILK_STATES, MILK_THAW_METHODS, MILK_TYPES, clockLabel,
   isSaveBlocked, milkLocationLabel, milkStateLabel, milkThawLabel, milkTypeLabel, milkWarnings, toLocalInputValue,
@@ -36,14 +37,14 @@ export default function MilkSheet({ babyId, tz, initial, variant }: {
         <button type="button" onClick={open} className={ghostBtn}>Edit</button>
       )}
       {openWithTime !== null && (
-        <MilkDialog babyId={babyId} initial={initial} initialTime={openWithTime} onClose={() => setOpenWithTime(null)} />
+        <MilkDialog babyId={babyId} tz={tz} initial={initial} initialTime={openWithTime} onClose={() => setOpenWithTime(null)} />
       )}
     </>
   );
 }
 
-function MilkDialog({ babyId, initial, initialTime, onClose }: {
-  babyId: string; initial?: MilkFormInitial; initialTime: string; onClose: () => void;
+function MilkDialog({ babyId, tz, initial, initialTime, onClose }: {
+  babyId: string; tz: string; initial?: MilkFormInitial; initialTime: string; onClose: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -53,6 +54,15 @@ function MilkDialog({ babyId, initial, initialTime, onClose }: {
   const [thawMethod, setThawMethod] = useState<MilkThawMethod>(initial?.thawMethod ?? "fridge");
   const { run, isPending: isSaving, error } = useGuardedAction();
   const { isUploading } = usePending();
+
+  const [loggedAt, setLoggedAt] = useState(initialTime);
+
+  // Changing only the time of day to one later than now means its most recent past occurrence (yesterday).
+  // The clock is read in the handler, never during render.
+  function onLoggedAtChange(next: string) {
+    const nowLocal = toLocalInputValue(new Date(Date.now() + FUTURE_SKEW_MS), tz);
+    setLoggedAt((previous) => resolveLoggedAtInput(previous, next, nowLocal));
+  }
 
   const isFormula = type === "formula";
   const selection: MilkSelection = {
@@ -125,7 +135,7 @@ function MilkDialog({ babyId, initial, initialTime, onClose }: {
         )}
 
         <Field label={clockLabel(type, state, selection.location, selection.thawMethod)}>
-          <input type="datetime-local" name="logged_at" required defaultValue={initialTime} className={inputCls} />
+          <input type="datetime-local" name="logged_at" required value={loggedAt} onChange={(e) => onLoggedAtChange(e.target.value)} className={inputCls} />
         </Field>
         <Field label="Note (optional)">
           <input name="note" defaultValue={initial?.note ?? ""} className={inputCls} placeholder="120 mL, left side…" />

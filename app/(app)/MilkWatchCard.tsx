@@ -34,6 +34,7 @@ export default async function MilkWatchCard({ supabase, baby }: {
           discardBy={l.discard_by}
           discardLabel={fmtLogTime(l.discard_by)}
           useByLabel={shortDate(l.discard_by)}
+          timeZone={TZ}
           isFrozen={l.milk_location === "freezer"}
           warnings={warningLines(selection)}
           summary={describeMilk(selection)}
