@@ -60,9 +60,36 @@ curl -H "Authorization: Bearer $CRON_SECRET" "localhost:3000/api/cron/notify?dry
 Without the correct bearer secret the route answers 401. A real run (without `?dry=1`) emails whatever is due in the last 15
 minutes; running it twice sends nothing new, because each reminder is claimed in `notification_log` before it is sent.
 
-Scheduling: nothing runs until the app is deployed. Vercel Hobby cron is once a day, so use Supabase `pg_cron` + `pg_net`
-instead. The SQL (with the three diagnostic queries) is the commented block at the bottom of
-`supabase/migrations/*_notifications.sql`; run it once in the Supabase SQL editor with your deployed URL and `CRON_SECRET`.
+### Scheduled notifications
+Nothing runs until the app is deployed. Vercel Hobby cron is once a day, so use Supabase `pg_cron` + `pg_net` instead.
+Run this **once, manually, in the Supabase SQL Editor after deploying** (replace the two placeholders with your deployed URL and
+`CRON_SECRET`). Do **not** save the snippet in the editor, and never commit a real secret:
+
+```sql
+create extension if not exists pg_cron;
+create extension if not exists pg_net;
+
+select cron.schedule(
+  'tiny-toes-notify',
+  '*/5 * * * *',
+  $$
+  select net.http_post(
+    url := '<APP_URL>/api/cron/notify',
+    headers := jsonb_build_object('Authorization', 'Bearer <CRON_SECRET>', 'Content-Type', 'application/json'),
+    body := '{}'::jsonb
+  );
+  $$
+);
+```
+
+To stop it: `select cron.unschedule('tiny-toes-notify');`
+
+Diagnostics:
+```sql
+select jobid, jobname, schedule, active from cron.job;
+select status, return_message, start_time from cron.job_run_details order by start_time desc limit 10;
+select id, status_code, created from net._http_response order by created desc limit 10;
+```
 
 ## Notes
 - Free Supabase projects pause after ~1 week idle and have no backups; consider Pro once you rely on it.

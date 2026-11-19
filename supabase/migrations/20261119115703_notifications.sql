@@ -52,29 +52,3 @@ create index notification_log_scheduled_idx on notification_log (scheduled_for);
 alter table notification_log enable row level security;
 revoke all on notification_log from anon, authenticated;
 
-/*
--- SCHEDULING (run once in the Supabase SQL editor AFTER the app is deployed; not part of this migration).
--- Vercel Hobby cron runs once a day, so Supabase pg_cron + pg_net calls the route every 5 minutes instead.
--- Replace <APP_URL> and <CRON_SECRET>. Prefer storing the secret in Supabase Vault over pasting it here.
-
-create extension if not exists pg_cron;
-create extension if not exists pg_net;
-
-select cron.schedule(
-  'tiny-toes-notify',
-  '*/5 * * * *',
-  $$
-  select net.http_get(
-    url := '<APP_URL>/api/cron/notify',
-    headers := jsonb_build_object('Authorization', 'Bearer <CRON_SECRET>')
-  );
-  $$
-);
-
--- Diagnostics
-select * from cron.job;                                                     -- is the job registered?
-select * from cron.job_run_details order by start_time desc limit 20;       -- did each run fire?
-select * from net._http_response order by created desc limit 20;            -- what did the route answer?
-
--- To stop it:  select cron.unschedule('tiny-toes-notify');
-*/
