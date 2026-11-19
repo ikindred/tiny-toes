@@ -4,7 +4,8 @@ import { authenticate } from "./actions";
 import { btnCls, inputCls } from "@/components/ui";
 import GuardedForm from "@/components/GuardedForm";
 import SubmitButton from "@/components/SubmitButton";
-import { Avatar, Icon } from "@/components/icons";
+import { Icon } from "@/components/icons";
+import Logo from "@/components/Logo";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
 
 /** `next` is already validated by the server page (only "/" or an invite path); the action validates it again. */
@@ -16,7 +17,7 @@ export default function LoginForm({ initialMode, defaultEmail, next }: {
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 p-6">
       <div className="flex flex-col items-center gap-2 text-center">
-        <Avatar size={88} />
+        <Logo size={88} />
         <h1 className="font-display text-3xl font-semibold">{APP_NAME}</h1>
         <p className="text-sm font-semibold text-muted">{APP_TAGLINE}</p>
       </div>

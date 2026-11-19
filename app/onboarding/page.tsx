@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { runAction, type ActionResult } from "@/lib/action-result";
 import { inputCls, Card, Field } from "@/components/ui";
-import { Avatar } from "@/components/icons";
+import Logo from "@/components/Logo";
 import SignOutButton from "@/components/SignOutButton";
 import ReloadOnRestore from "@/components/ReloadOnRestore";
 
@@ -39,7 +39,7 @@ export default async function Onboarding() {
       <ReloadOnRestore />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Avatar />
+          <Logo size={56} alt="Tiny Toes" />
           <h1 className="font-display text-3xl font-semibold">Welcome!</h1>
         </div>
         <SignOutButton />
