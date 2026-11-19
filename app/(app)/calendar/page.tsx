@@ -6,9 +6,9 @@ import { addAppointment, deleteRow } from "../actions";
 export default async function Calendar() {
   const { supabase, baby } = await requireBaby();
   const { data } = await supabase.from("appointments").select("*").eq("baby_id", baby.id).order("starts_at");
-  const now = Date.now();
-  const upcoming = (data ?? []).filter((a) => new Date(a.starts_at).getTime() >= now);
-  const past = (data ?? []).filter((a) => new Date(a.starts_at).getTime() < now).reverse();
+  const now = new Date();
+  const upcoming = (data ?? []).filter((a) => new Date(a.starts_at) >= now);
+  const past = (data ?? []).filter((a) => new Date(a.starts_at) < now).reverse();
   const fmt = (s: string) => new Date(s).toLocaleString("en-PH", { timeZone: "Asia/Manila", dateStyle: "full", timeStyle: "short" });
 
   const Row = ({ a, muted }: { a: NonNullable<typeof data>[number]; muted?: boolean }) => (
