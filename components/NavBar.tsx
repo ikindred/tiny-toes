@@ -1,9 +1,10 @@
 "use client";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "./icons";
 import { APP_NAME } from "@/lib/brand";
 import SignOutButton from "./SignOutButton";
+import Spinner from "./Spinner";
 
 const TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Today", icon: "home" },
@@ -14,6 +15,14 @@ const TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/calendar", label: "Calendar", icon: "cal" },
 ];
 
+/** The tab icon, swapped for a spinner the moment its link is tapped (it must render inside the <Link>). */
+function NavIcon({ name }: { name: IconName }) {
+  const { pending } = useLinkStatus();
+  return pending ? <Spinner size={22} /> : <Icon name={name} />;
+}
+
+// Links use Next's default prefetch ("auto"): in production a dynamic route is prefetched down to its loading.tsx
+// skeleton, so a tap shows the page frame at once. prefetch={true} would pull every tab's full data on each load.
 /** Mobile + tablet: floating bottom pill bar. Laptop (lg+): fixed left sidebar. */
 export default function NavBar() {
   const path = usePathname();
@@ -31,7 +40,7 @@ export default function NavBar() {
                 <Link href={t.href} aria-current={on ? "page" : undefined}
                   className={`flex min-h-14 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[22px] px-1 text-[11px] ${
                     on ? "bg-blush font-bold text-berry-ink" : "font-semibold text-muted"}`}>
-                  <Icon name={t.icon} />
+                  <NavIcon name={t.icon} />
                   <span className={on ? undefined : "sr-only md:not-sr-only"}>{t.label}</span>
                 </Link>
               </li>
@@ -54,7 +63,7 @@ export default function NavBar() {
                   <Link href={t.href} aria-current={on ? "page" : undefined}
                     className={`flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] ${
                       on ? "bg-blush font-extrabold text-berry-ink" : "font-bold text-muted hover:bg-ground"}`}>
-                    <Icon name={t.icon} />
+                    <NavIcon name={t.icon} />
                     {t.label}
                   </Link>
                 </li>
@@ -66,13 +75,13 @@ export default function NavBar() {
           <Link href="/family" aria-current={isOn("/family") ? "page" : undefined}
             className={`flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] ${
               isOn("/family") ? "bg-blush font-extrabold text-berry-ink" : "font-bold text-muted hover:bg-ground"}`}>
-            <Icon name="family" />
+            <NavIcon name="family" />
             Family
           </Link>
           <Link href="/settings/notifications" aria-current={isOn("/settings/notifications") ? "page" : undefined}
             className={`flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] ${
               isOn("/settings/notifications") ? "bg-blush font-extrabold text-berry-ink" : "font-bold text-muted hover:bg-ground"}`}>
-            <Icon name="bell" />
+            <NavIcon name="bell" />
             Notifications
           </Link>
           <div className="px-3">

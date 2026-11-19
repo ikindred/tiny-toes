@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireBaby } from "@/lib/baby";
+import { requireBabyFresh as requireBaby } from "@/lib/baby";
 import { runAction, type ActionResult } from "@/lib/action-result";
 import { parsePrefsForm } from "@/lib/notifications/prefs";
 import { sendEmail } from "@/lib/email";

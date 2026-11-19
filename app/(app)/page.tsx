@@ -1,15 +1,17 @@
 import GuardedForm from "@/components/GuardedForm";
 import SubmitButton from "@/components/SubmitButton";
+import { Suspense } from "react";
 import Link from "next/link";
 import { requireBaby, todayStr, nowHHMM } from "@/lib/baby";
 import { Card, ghostBtn, fmtDate, KindDot, type Kind } from "@/components/ui";
 import { Icon } from "@/components/icons";
+import { CardSkeleton } from "@/components/Skeletons";
 import { logDose } from "./actions";
 import QuickLogCard from "./QuickLogCard";
 import MilkWatchCard from "./MilkWatchCard";
 
-export default async function Today({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
-  const { edit } = await searchParams;
+/** Medications, appointments, latest measurement and recent diary: the Today cards that need their own queries. */
+async function TodayDetails() {
   const { supabase, baby } = await requireBaby();
   const today = todayStr(), now = nowHHMM();
 
@@ -32,14 +34,6 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
   return (
     <>
-      <div className="md:col-span-2">
-        <QuickLogCard supabase={supabase} baby={baby} editId={edit} />
-      </div>
-
-      <div className="md:col-span-2">
-        <MilkWatchCard supabase={supabase} baby={baby} />
-      </div>
-
       <Card title="Medications today" icon="pill" tone="mint">
         {doses.length === 0 ? <p className="text-sm font-semibold text-muted">Nothing scheduled.</p> : (
           <ul className="space-y-2">
@@ -104,6 +98,40 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           {!recent.data?.length && <li className="font-semibold text-muted">Nothing yet. Add the first memory!</li>}
         </ul>
       </Card>
+    </>
+  );
+}
+
+async function QuickLogSection({ editId }: { editId?: string }) {
+  const { supabase, baby } = await requireBaby();
+  return <QuickLogCard supabase={supabase} baby={baby} editId={editId} />;
+}
+
+async function MilkSection() {
+  const { supabase, baby } = await requireBaby();
+  return <MilkWatchCard supabase={supabase} baby={baby} />;
+}
+
+/**
+ * The page returns at once and each section loads in its own Suspense boundary, so their queries start together
+ * (the baby is already resolved and shared with the layout) instead of one section waiting on another.
+ */
+export default async function Today({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  const { edit } = await searchParams;
+  return (
+    <>
+      <div className="md:col-span-2">
+        <Suspense fallback={<CardSkeleton icon="heart" rows={3} />}><QuickLogSection editId={edit} /></Suspense>
+      </div>
+      <div className="md:col-span-2">
+        <Suspense fallback={<CardSkeleton icon="milk" rows={1} />}><MilkSection /></Suspense>
+      </div>
+      <Suspense fallback={<>
+        <CardSkeleton icon="pill" rows={2} /><CardSkeleton icon="cal" rows={2} />
+        <CardSkeleton icon="ruler" rows={1} /><CardSkeleton icon="diary" rows={3} />
+      </>}>
+        <TodayDetails />
+      </Suspense>
     </>
   );
 }

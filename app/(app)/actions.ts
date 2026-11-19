@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireBaby, TZ_OFFSET } from "@/lib/baby";
+import { requireBabyFresh as requireBaby, TZ_OFFSET } from "@/lib/baby";
 import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
 import { computeDiscardBy, parseMilkSelection, type MilkResult } from "@/lib/milk";
 import { assertNotFuture } from "@/lib/milk-time";

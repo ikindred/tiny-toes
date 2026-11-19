@@ -1,6 +1,6 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireBaby } from "@/lib/baby";
+import { requireBabyFresh as requireBaby } from "@/lib/baby";
 import { sendEmail } from "@/lib/email";
 import { getAppUrl } from "@/lib/app-url";
 import { generateToken, hashToken } from "@/lib/invite-token";

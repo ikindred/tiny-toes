@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { dateInZone, formatAge } from "@/lib/age";
@@ -35,18 +36,64 @@ export function toLocalInput(iso: string): string {
   return `${todayStr(d)}T${nowHHMM(d)}`;
 }
 
-export async function requireBaby() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
+/** The signed-in user as far as the app needs: id and email, read from the verified JWT claims. */
+export type SessionUser = { id: string; email: string | undefined };
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+/**
+ * Who is signed in. getClaims() verifies the JWT locally against cached signing keys, so it costs no round trip
+ * to Supabase Auth (getUser() always did). A session revoked elsewhere is therefore honored when the token
+ * expires rather than instantly. If the project still signs tokens with a shared secret, supabase-js falls
+ * back to asking the Auth server, which is the old behavior.
+ */
+async function readUser(supabase: Supabase): Promise<SessionUser | null> {
+  const { data } = await supabase.auth.getClaims();
+  const claims = data?.claims;
+  if (!claims?.sub) return null;
+  const email = (claims as { email?: unknown }).email;
+  return { id: claims.sub, email: typeof email === "string" ? email : undefined };
+}
+
+/** The user's baby, one round trip (the join returns the baby itself). */
+async function readBaby(supabase: Supabase, userId: string): Promise<Baby | null> {
   const { data } = await supabase
     .from("baby_members")
     .select("babies(id,name,birth_date,invite_code,avatar_path)")
-    .eq("user_id", user.id)
+    .eq("user_id", userId)
     .limit(1);
-  const baby = (data?.[0] as unknown as { babies: Baby } | undefined)?.babies;
+  return (data?.[0] as unknown as { babies: Baby } | undefined)?.babies ?? null;
+}
+
+async function resolveContext() {
+  const supabase = await createClient();
+  const user = await readUser(supabase);
+  const baby = user ? await readBaby(supabase, user.id) : null;
+  return { supabase, user, baby };
+}
+
+type Context = Awaited<ReturnType<typeof resolveContext>>;
+
+function unwrap({ supabase, user, baby }: Context) {
+  if (!user) redirect("/login");
   if (!baby) redirect("/onboarding");
   return { supabase, user, baby };
+}
+
+// One resolution per request, shared by the layout, the page and every card on it, however many ask.
+const getContext = cache(resolveContext);
+
+/** For pages and components: signed-in user and baby, memoized for the whole request. */
+export async function requireBaby() {
+  return unwrap(await getContext());
+}
+
+/**
+ * For server actions: always resolved fresh and never memoized. An action changes data and then the page
+ * re-renders in the same request, so a cached baby row from before the change would be stale.
+ */
+export async function requireBabyFresh() {
+  return unwrap(await resolveContext());
 }
 
 /** "12 days old", "1 month, 5 days old", "1 year, 2 months old" (calendar-based, in the app timezone). */
