@@ -4,7 +4,7 @@
 const MS_PER_DAY = 86_400_000;
 const MONTHS_PER_YEAR = 12;
 
-interface Ymd { year: number; month: number; day: number }
+export interface Ymd { year: number; month: number; day: number }
 
 function parseYmd(value: string): Ymd {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
@@ -22,7 +22,7 @@ const dayNumber = ({ year, month, day }: Ymd) => Math.floor(Date.UTC(year, month
  * last day. Rule: a baby born Jan 31 completes month 1 on Feb 28 (Feb 29 in a leap year) and month 2
  * on Mar 31; a Feb 29 baby has birthdays on Feb 28 in non-leap years.
  */
-function anniversary(birth: Ymd, months: number): Ymd {
+export function anniversary(birth: Ymd, months: number): Ymd {
   const index = birth.year * MONTHS_PER_YEAR + (birth.month - 1) + months;
   const year = Math.floor(index / MONTHS_PER_YEAR);
   const month = (index % MONTHS_PER_YEAR) + 1;

@@ -1,10 +1,15 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Thumbs } from "./ui";
+import { Icon } from "./icons";
 import { useConfirm } from "./ConfirmDialog";
 import { useNow } from "./useNow";
+import { useGuardedAction } from "./pending";
 import { closeMilkLog } from "@/app/(app)/actions";
-import { formatRemaining, milkStatus, type MilkResult, type MilkStatus } from "@/lib/milk";
+import {
+  DATE_DISPLAY_THRESHOLD_MS, EXPIRED_MESSAGE, FREEZER_PAST_BEST_MESSAGE, formatRemaining, milkStatus,
+  type MilkResult, type MilkStatus, type WarningLine,
+} from "@/lib/milk";
 
 type CloseReason = "finished" | "discarded";
 
@@ -33,28 +38,27 @@ async function requestClose(id: string, reason: CloseReason): Promise<MilkResult
 }
 
 /** One open milk note: live countdown, status text + color, and Finished / Discarded actions. */
-export default function MilkWatchItem({ id, discardBy, discardLabel, summary, clockText, note, photoUrls, editSheet }: {
-  id: string; discardBy: string; discardLabel: string; summary: string; clockText: string;
-  note: string | null; photoUrls: string[]; editSheet: ReactNode;
+export default function MilkWatchItem({
+  id, discardBy, discardLabel, useByLabel, isFrozen, warnings, summary, clockText, note, photoUrls, editSheet,
+}: {
+  id: string; discardBy: string; discardLabel: string; useByLabel: string; isFrozen: boolean; warnings: WarningLine[];
+  summary: string; clockText: string; note: string | null; photoUrls: string[]; editSheet: ReactNode;
 }) {
   const now = useNow();
   const ask = useConfirm();
-  const [isBusy, setIsBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { run, isPending: isBusy, error } = useGuardedAction();
 
   const view = now === null ? null : milkStatus(new Date(discardBy), now);
   const style = view ? STATUS_STYLE[view.status] : PENDING_STYLE;
+  const isDateShown = view !== null && view.remainingMs > DATE_DISPLAY_THRESHOLD_MS;
   const statusText = !view ? "Checking…"
-    : view.status === "expired" ? "Expired · Discard now"
+    : view.status === "expired" ? (isFrozen ? FREEZER_PAST_BEST_MESSAGE : "Expired · Discard now")
+    : isDateShown ? `OK · Use by ${useByLabel}`
     : view.status === "soon" ? `Use soon · ${formatRemaining(view.remainingMs)} left`
     : `OK · ${formatRemaining(view.remainingMs)} left`;
 
   async function close(reason: CloseReason) {
-    setIsBusy(true);
-    setError("");
-    const result = await requestClose(id, reason);
-    if ("error" in result) setError(result.error);
-    setIsBusy(false);
+    await run(() => requestClose(id, reason));
   }
 
   function onDiscarded() {
@@ -80,7 +84,17 @@ export default function MilkWatchItem({ id, discardBy, discardLabel, summary, cl
         </div>
         <span className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${style}`}>{statusText}</span>
       </div>
-      <p className="text-sm font-bold">Discard by {discardLabel}</p>
+      {!isDateShown && <p className="text-sm font-bold">{isFrozen ? "Use by" : "Discard by"} {discardLabel}</p>}
+      {view?.status === "expired" && !isFrozen && (
+        <p className="flex gap-2 text-[13px] font-extrabold text-berry-ink">
+          <Icon name="alert" size={18} className="flex-none" />{EXPIRED_MESSAGE}
+        </p>
+      )}
+      {warnings.map((w) => (
+        <p key={w.id} className={`flex gap-2 text-[13px] font-bold leading-relaxed ${w.severity === "firm" ? "text-berry-ink" : "text-[#6b4a00]"}`}>
+          <Icon name={w.severity === "firm" ? "alert" : "info"} size={16} className="mt-0.5 flex-none" />{w.message}
+        </p>
+      ))}
       {note && <p className="break-words text-[13px] font-semibold text-muted">{note}</p>}
       <Thumbs urls={photoUrls} />
       {error && <p role="alert" className="text-xs font-bold text-alert">{error}</p>}

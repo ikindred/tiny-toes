@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "./icons";
 import { APP_NAME } from "@/lib/brand";
+import SignOutButton from "./SignOutButton";
 
 const TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Today", icon: "home" },
@@ -68,9 +69,15 @@ export default function NavBar() {
             <Icon name="family" />
             Family
           </Link>
-          <form action="/auth/signout" method="post" className="px-3">
-            <button className="min-h-11 text-sm font-semibold text-muted underline">Sign out</button>
-          </form>
+          <Link href="/settings" aria-current={isOn("/settings") ? "page" : undefined}
+            className={`flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] ${
+              isOn("/settings") ? "bg-blush font-extrabold text-berry-ink" : "font-bold text-muted hover:bg-ground"}`}>
+            <Icon name="bell" />
+            Notifications
+          </Link>
+          <div className="px-3">
+            <SignOutButton variant="link" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted underline disabled:opacity-60" />
+          </div>
         </div>
       </aside>
     </>

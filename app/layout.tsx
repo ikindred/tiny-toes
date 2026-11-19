@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
+import { PendingProvider } from "@/components/pending";
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -21,7 +22,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@400;600;700;800&display=swap"
         />
       </head>
-      <body className="bg-ground text-ink antialiased">{children}</body>
+      <body className="bg-ground text-ink antialiased"><PendingProvider>{children}</PendingProvider></body>
     </html>
   );
 }

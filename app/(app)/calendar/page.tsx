@@ -1,5 +1,7 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import { requireBaby, todayStr } from "@/lib/baby";
-import { Card, Details, Field, btnCls, ghostBtn, inputCls } from "@/components/ui";
+import { Card, Details, Field, ghostBtn, inputCls } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { addAppointment, deleteRow } from "../actions";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
@@ -28,7 +30,7 @@ export default async function Calendar() {
   return (
     <>
       <Details summary="Add appointment">
-        <form action={addAppointment} className="space-y-3">
+        <GuardedForm action={addAppointment} className="space-y-3">
           <Field label="What"><input name="title" required className={inputCls} placeholder="Pediatrician check-up, vaccine…" /></Field>
           <div className="grid grid-cols-2 gap-3">
             <Field label="Date"><input type="date" name="date" required defaultValue={todayStr()} className={inputCls} /></Field>
@@ -36,8 +38,8 @@ export default async function Calendar() {
           </div>
           <Field label="Location"><input name="location" className={inputCls} /></Field>
           <Field label="Notes"><input name="notes" className={inputCls} /></Field>
-          <button className={btnCls}>Save</button>
-        </form>
+          <SubmitButton>Save</SubmitButton>
+        </GuardedForm>
       </Details>
       <a href="/api/calendar.ics" className="md:col-span-2 flex min-h-13 items-center justify-center gap-2 rounded-full border-2 border-edge bg-white text-[13px] font-extrabold shadow-[0_3px_0_var(--color-lift)]">
         <Icon name="download" size={18} />Export to Google / Apple Calendar

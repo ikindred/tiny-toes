@@ -1,6 +1,8 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { requireBaby, signUrls, todayStr } from "@/lib/baby";
-import { Card, Details, Field, Tag, Polaroids, btnCls, chipCls, ghostBtn, inputCls, fmtDate, KINDS, type Kind, type Tone } from "@/components/ui";
+import { Card, Details, Field, Tag, Polaroids, chipCls, ghostBtn, inputCls, fmtDate, KINDS, type Kind, type Tone } from "@/components/ui";
 import PhotoPicker from "@/components/PhotoPicker";
 import { Icon } from "@/components/icons";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
@@ -20,7 +22,7 @@ export default async function Diary({ searchParams }: { searchParams: Promise<{ 
   return (
     <>
       <Details summary="New entry">
-        <form action={addEntry} className="space-y-3">
+        <GuardedForm action={addEntry} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Type">
               <select name="kind" className={inputCls}>
@@ -32,8 +34,8 @@ export default async function Diary({ searchParams }: { searchParams: Promise<{ 
           <Field label="Title"><input name="title" required className={inputCls} placeholder="First smile, rolled over, fever at night…" /></Field>
           <Field label="Description"><textarea name="body" rows={4} className={inputCls} /></Field>
           <PhotoPicker babyId={baby.id} name="photos" />
-          <button className={btnCls}>Save entry</button>
-        </form>
+          <SubmitButton>Save entry</SubmitButton>
+        </GuardedForm>
       </Details>
 
       <div className="flex gap-2 overflow-x-auto pb-1 md:col-span-2">
@@ -58,10 +60,10 @@ export default async function Diary({ searchParams }: { searchParams: Promise<{ 
               <Icon name="edit" size={20} />
             </Link>
             {e.kind === "concern" && (
-              <form action={toggleResolved}>
+              <GuardedForm action={toggleResolved}>
                 <input type="hidden" name="id" value={e.id} /><input type="hidden" name="resolved" value={String(e.resolved)} />
-                <button className={ghostBtn}>{e.resolved ? "Reopen" : "Mark resolved"}</button>
-              </form>
+                <SubmitButton className={ghostBtn}>{e.resolved ? "Reopen" : "Mark resolved"}</SubmitButton>
+              </GuardedForm>
             )}
             <ConfirmActionButton action={deleteRow} data={{ table: "entries", id: e.id }} className={ghostBtn}
               title="Delete this diary entry?"

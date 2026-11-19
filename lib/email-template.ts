@@ -15,6 +15,8 @@ export interface RenderEmailOptions {
   /** Must be an absolute http(s) URL. */
   ctaUrl?: string;
   footerNote?: string;
+  /** A plain link under the card (e.g. "Manage notifications"). Must be an absolute http(s) URL. */
+  footerLink?: { label: string; url: string };
 }
 
 // Colors mirror the app's tokens in globals.css.
@@ -30,7 +32,7 @@ function checkedUrl(url: string): string {
 
 /** Branded, table-based email (inline CSS, no images, no tracking) plus its plain-text twin. */
 export function renderEmail(options: RenderEmailOptions): { html: string; text: string } {
-  const { title, preheader, paragraphs = [], bodyHtml = "", ctaLabel, ctaUrl, footerNote } = options;
+  const { title, preheader, paragraphs = [], bodyHtml = "", ctaLabel, ctaUrl, footerNote, footerLink } = options;
   const url = ctaUrl ? checkedUrl(ctaUrl) : null;
   const paragraphStyle = `margin:0 0 14px;font-family:${FONT_BODY};font-size:16px;line-height:1.55;color:${COLOR.ink};`;
 
@@ -47,8 +49,15 @@ export function renderEmail(options: RenderEmailOptions): { html: string; text: 
         </table>
         <p style="margin:0;font-family:${FONT_BODY};font-size:13px;line-height:1.5;color:${COLOR.muted};word-break:break-all;">Or paste this link into your browser:<br><a href="${escapeHtml(url)}" target="_blank" style="color:${COLOR.berryInk};">${escapeHtml(url)}</a></p>` : "";
 
-  const footer = footerNote
-    ? `<tr><td style="padding:16px 8px 0;font-family:${FONT_BODY};font-size:12px;line-height:1.5;color:${COLOR.muted};">${escapeHtml(footerNote)}</td></tr>`
+  const footerLinkUrl = footerLink ? checkedUrl(footerLink.url) : null;
+  const footerContent = [
+    footerNote ? escapeHtml(footerNote) : "",
+    footerLink && footerLinkUrl
+      ? `<a href="${escapeHtml(footerLinkUrl)}" style="color:${COLOR.berryInk};">${escapeHtml(footerLink.label)}</a>`
+      : "",
+  ].filter(Boolean).join("<br>");
+  const footer = footerContent
+    ? `<tr><td style="padding:16px 8px 0;font-family:${FONT_BODY};font-size:12px;line-height:1.5;color:${COLOR.muted};">${footerContent}</td></tr>`
     : "";
 
   const html = `<!doctype html>
@@ -79,6 +88,7 @@ export function renderEmail(options: RenderEmailOptions): { html: string; text: 
   const textParts = [
     APP_NAME, title, ...paragraphs, htmlToText(bodyHtml),
     url && ctaLabel ? `${ctaLabel}: ${url}` : "", footerNote ?? "",
+    footerLink && footerLinkUrl ? `${footerLink.label}: ${footerLinkUrl}` : "",
   ].filter(Boolean);
 
   return { html, text: textParts.join("\n\n") };

@@ -1,7 +1,9 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireBaby, signUrls } from "@/lib/baby";
-import { Card, Field, btnCls, ghostBtn, inputCls } from "@/components/ui";
+import { Card, Field, ghostBtn, inputCls } from "@/components/ui";
 import PhotoPicker from "@/components/PhotoPicker";
 import ExistingPhotos from "@/components/ExistingPhotos";
 import { updateMeasurement } from "../../../actions";
@@ -18,7 +20,7 @@ export default async function EditMeasurement({ params }: { params: Promise<{ id
   return (
     <div className="md:col-span-2">
       <Card title="Edit measurement" icon="ruler" tone="butter">
-        <form action={updateMeasurement} className="space-y-3">
+        <GuardedForm action={updateMeasurement} className="space-y-3">
           <input type="hidden" name="id" value={m.id} />
           <Field label="Date"><input type="date" name="measured_on" required defaultValue={m.measured_on} className={inputCls} /></Field>
           <div className="grid grid-cols-3 gap-3">
@@ -30,10 +32,10 @@ export default async function EditMeasurement({ params }: { params: Promise<{ id
           <ExistingPhotos photos={photos} name="removed" />
           <PhotoPicker babyId={baby.id} name="photos" label="Add a photo" />
           <div className="flex gap-2">
-            <button className={btnCls}>Save changes</button>
+            <SubmitButton>Save changes</SubmitButton>
             <Link href="/growth" className={ghostBtn}>Cancel</Link>
           </div>
-        </form>
+        </GuardedForm>
       </Card>
     </div>
   );

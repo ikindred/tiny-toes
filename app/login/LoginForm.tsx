@@ -1,7 +1,9 @@
 "use client";
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { authenticate } from "./actions";
 import { btnCls, inputCls } from "@/components/ui";
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import { Avatar, Icon } from "@/components/icons";
 import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
 
@@ -9,7 +11,6 @@ import { APP_NAME, APP_TAGLINE } from "@/lib/brand";
 export default function LoginForm({ initialMode, defaultEmail, next }: {
   initialMode: "signin" | "signup"; defaultEmail: string; next: string;
 }) {
-  const [msg, action, pending] = useActionState(authenticate, undefined);
   const [mode, setMode] = useState<"signin" | "signup">(initialMode);
   const [isPasswordShown, setIsPasswordShown] = useState(false);
   return (
@@ -24,7 +25,7 @@ export default function LoginForm({ initialMode, defaultEmail, next }: {
           Sign in or create an account to accept your invitation.
         </p>
       )}
-      <form action={action} className="space-y-3 rounded-[26px] border-2 border-edge bg-white p-4 shadow-[0_4px_0_var(--color-lift)]">
+      <GuardedForm action={authenticate} resetOnSuccess={false} className="space-y-3 rounded-[26px] border-2 border-edge bg-white p-4 shadow-[0_4px_0_var(--color-lift)]">
         <input type="hidden" name="mode" value={mode} />
         <input type="hidden" name="next" value={next} />
         <input name="email" type="email" required defaultValue={defaultEmail} placeholder="Email" aria-label="Email" className={inputCls} />
@@ -37,9 +38,8 @@ export default function LoginForm({ initialMode, defaultEmail, next }: {
             <Icon name={isPasswordShown ? "eyeOff" : "eye"} size={20} />
           </button>
         </div>
-        {msg && <p className="text-sm font-bold text-berry-ink">{msg}</p>}
-        <button disabled={pending} className={btnCls + " w-full"}>{mode === "signin" ? "Sign in" : "Create account"}</button>
-      </form>
+        <SubmitButton className={btnCls + " w-full"} pendingLabel={mode === "signin" ? "Signing in…" : "Creating account…"}>{mode === "signin" ? "Sign in" : "Create account"}</SubmitButton>
+      </GuardedForm>
       <button onClick={() => setMode(mode === "signin" ? "signup" : "signin")} className="min-h-11 text-sm font-bold text-muted underline">
         {mode === "signin" ? "New here? Create an account" : "Have an account? Sign in"}
       </button>

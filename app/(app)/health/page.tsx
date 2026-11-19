@@ -1,6 +1,8 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { requireBaby, signUrls, todayStr } from "@/lib/baby";
-import { Card, Details, Field, Polaroids, btnCls, ghostBtn, inputCls, fmtDate } from "@/components/ui";
+import { Card, Details, Field, Polaroids, ghostBtn, inputCls, fmtDate } from "@/components/ui";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
 import { Icon } from "@/components/icons";
 import PhotoPicker from "@/components/PhotoPicker";
@@ -25,7 +27,7 @@ export default async function Health() {
     <>
       <Heading>Medications</Heading>
       <Details summary="Schedule a medication">
-        <form action={addMedication} className="space-y-3">
+        <GuardedForm action={addMedication} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name"><input name="name" required className={inputCls} /></Field>
             <Field label="Dose"><input name="dose" className={inputCls} placeholder="2.5 mL" /></Field>
@@ -37,8 +39,8 @@ export default async function Health() {
           </div>
           <Field label="Notes"><input name="notes" className={inputCls} placeholder="With food, shake well…" /></Field>
           <PhotoPicker babyId={baby.id} name="photos" label="Add a photo (bottle, tube…)" />
-          <button className={btnCls}>Save</button>
-        </form>
+          <SubmitButton>Save</SubmitButton>
+        </GuardedForm>
       </Details>
       {(meds.data ?? []).map((m) => (
         <Card key={m.id} title={m.name} icon="pill" tone={m.active ? "mint" : "lav"}
@@ -48,7 +50,7 @@ export default async function Health() {
           <Polaroids urls={m.photo_paths.map((p: string) => urls[p]).filter(Boolean)} />
           <div className="flex flex-wrap gap-2">
             <Link href={`/health/medications/${m.id}/edit`} className={ghostBtn}>Edit</Link>
-            {m.active && <form action={stopMedication}><input type="hidden" name="id" value={m.id} /><button className={ghostBtn}>Stop</button></form>}
+            {m.active && <GuardedForm action={stopMedication}><input type="hidden" name="id" value={m.id} /><SubmitButton className={ghostBtn}>Stop</SubmitButton></GuardedForm>}
             <ConfirmActionButton action={deleteRow} data={{ table: "medications", id: m.id }} className={ghostBtn}
               title="Delete this medication?"
               message={`${m.name}, its dose history and its photos will be removed. This can't be undone.`}>Delete</ConfirmActionButton>
@@ -58,7 +60,7 @@ export default async function Health() {
 
       <Heading>Doctor notes</Heading>
       <Details summary="Add doctor's note">
-        <form action={addDoctorNote} className="space-y-3">
+        <GuardedForm action={addDoctorNote} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Visit date"><input type="date" name="visit_date" defaultValue={todayStr()} className={inputCls} /></Field>
             <Field label="Doctor"><input name="doctor" className={inputCls} /></Field>
@@ -67,8 +69,8 @@ export default async function Health() {
           <Field label="Summary / diagnosis"><textarea name="summary" required rows={3} className={inputCls} /></Field>
           <Field label="Instructions & follow-up"><textarea name="instructions" rows={3} className={inputCls} /></Field>
           <PhotoPicker babyId={baby.id} name="files" label="Attach prescriptions & results" accept="image/*,application/pdf" />
-          <button className={btnCls}>Save note</button>
-        </form>
+          <SubmitButton>Save note</SubmitButton>
+        </GuardedForm>
       </Details>
       {(notes.data ?? []).map((n) => (
         <Card key={n.id} title={`${fmtDate(n.visit_date)}${n.doctor ? ` · ${n.doctor}` : ""}`} icon="diary" tone="lav"

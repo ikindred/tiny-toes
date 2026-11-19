@@ -1,4 +1,5 @@
 import { TZ } from "@/lib/baby";
+import GuardedForm from "@/components/GuardedForm";
 import QuickLogButton from "@/components/QuickLogButton";
 import MilkSheet from "@/components/MilkSheet";
 import { addQuickLog } from "./actions";
@@ -9,11 +10,11 @@ export default function QuickLogButtons({ babyId, returnTo }: { babyId: string; 
   return (
     <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
       {QUICK_KINDS.map((k) => (
-        <form key={k.kind} action={addQuickLog}>
+        <GuardedForm key={k.kind} action={addQuickLog}>
           <input type="hidden" name="kind" value={k.kind} />
           <input type="hidden" name="return_to" value={returnTo} />
           <QuickLogButton label={k.label} icon={k.icon} toneCls={k.tone} />
-        </form>
+        </GuardedForm>
       ))}
       <MilkSheet babyId={babyId} tz={TZ} variant="tile" />
     </div>

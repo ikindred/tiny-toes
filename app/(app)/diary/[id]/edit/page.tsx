@@ -1,7 +1,9 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireBaby, signUrls } from "@/lib/baby";
-import { Card, Field, btnCls, ghostBtn, inputCls, KINDS, type Kind } from "@/components/ui";
+import { Card, Field, ghostBtn, inputCls, KINDS, type Kind } from "@/components/ui";
 import PhotoPicker from "@/components/PhotoPicker";
 import ExistingPhotos from "@/components/ExistingPhotos";
 import { updateEntry } from "../../../actions";
@@ -20,7 +22,7 @@ export default async function EditEntry({ params }: { params: Promise<{ id: stri
   return (
     <div className="md:col-span-2">
       <Card title="Edit entry" icon="diary">
-        <form action={updateEntry} className="space-y-3">
+        <GuardedForm action={updateEntry} className="space-y-3">
           <input type="hidden" name="id" value={entry.id} />
           <div className="grid grid-cols-2 gap-3">
             <Field label="Type">
@@ -37,10 +39,10 @@ export default async function EditEntry({ params }: { params: Promise<{ id: stri
           <ExistingPhotos photos={photos} name="removed" />
           <PhotoPicker babyId={baby.id} name="photos" />
           <div className="flex gap-2">
-            <button className={btnCls}>Save changes</button>
+            <SubmitButton>Save changes</SubmitButton>
             <Link href="/diary" className={ghostBtn}>Cancel</Link>
           </div>
-        </form>
+        </GuardedForm>
       </Card>
     </div>
   );

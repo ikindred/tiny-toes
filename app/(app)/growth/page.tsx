@@ -1,6 +1,8 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { requireBaby, signUrls, todayStr } from "@/lib/baby";
-import { Card, Details, Field, Thumbs, btnCls, ghostBtn, inputCls, fmtDate } from "@/components/ui";
+import { Card, Details, Field, Thumbs, ghostBtn, inputCls, fmtDate } from "@/components/ui";
 import LineChart from "@/components/LineChart";
 import PhotoPicker from "@/components/PhotoPicker";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
@@ -19,7 +21,7 @@ export default async function Growth() {
   return (
     <>
       <Details summary="Add measurement">
-        <form action={addMeasurement} className="space-y-3">
+        <GuardedForm action={addMeasurement} className="space-y-3">
           <Field label="Date"><input type="date" name="measured_on" defaultValue={todayStr()} className={inputCls} /></Field>
           <div className="grid grid-cols-3 gap-3">
             <Field label="Weight (kg)"><input name="weight_kg" type="number" step="0.01" min="0" className={inputCls} /></Field>
@@ -28,8 +30,8 @@ export default async function Growth() {
           </div>
           <Field label="Note"><input name="note" className={inputCls} placeholder="Pediatrician visit, home scale…" /></Field>
           <PhotoPicker babyId={baby.id} name="photos" label="Add a photo" />
-          <button className={btnCls}>Save</button>
-        </form>
+          <SubmitButton>Save</SubmitButton>
+        </GuardedForm>
       </Details>
 
       <Card title="Growth curves" icon="ruler" tone="butter">

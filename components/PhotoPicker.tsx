@@ -3,6 +3,7 @@ import { useState } from "react";
 import imageCompression from "browser-image-compression";
 import { createClient } from "@/lib/supabase/client";
 import { Icon } from "./icons";
+import { useBeginPending, useUploadTracker } from "./pending";
 
 /** Uploads straight to Supabase Storage (compressed) and exposes paths via a hidden input. */
 export default function PhotoPicker({ babyId, name, label = "Add photos", accept = "image/*" }: {
@@ -11,29 +12,39 @@ export default function PhotoPicker({ babyId, name, label = "Add photos", accept
   const [paths, setPaths] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const begin = useBeginPending();
+  const beginUpload = useUploadTracker();
 
   async function onFiles(files: FileList | null) {
     if (!files?.length) return;
+    const list = Array.from(files);
+    const tracker = beginUpload(list.length);
     setBusy(true); setErr("");
     const supabase = createClient();
     const added: string[] = [];
-    for (const f of Array.from(files)) {
-      try {
-        const isImg = f.type.startsWith("image/");
-        const body = isImg
-          ? await imageCompression(f, { maxSizeMB: 0.5, maxWidthOrHeight: 1920, useWebWorker: true })
-          : f;
-        const ext = (f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
-        const path = `${babyId}/${crypto.randomUUID()}.${ext}`;
-        const { error } = await supabase.storage.from("baby-media").upload(path, body, { contentType: f.type });
-        if (error) throw error;
-        added.push(path);
-      } catch (e) {
-        setErr((e as Error).message || "Upload failed");
+    try {
+      for (const f of list) {
+        try {
+          const isImg = f.type.startsWith("image/");
+          const body = isImg
+            ? await imageCompression(f, { maxSizeMB: 0.5, maxWidthOrHeight: 1920, useWebWorker: true })
+            : f;
+          const ext = (f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
+          const path = `${babyId}/${crypto.randomUUID()}.${ext}`;
+          const { error } = await supabase.storage.from("baby-media").upload(path, body, { contentType: f.type });
+          if (error) throw error;
+          added.push(path);
+        } catch (e) {
+          setErr((e as Error).message || "Upload failed");
+        } finally {
+          tracker.step();
+        }
       }
+      setPaths((p) => [...p, ...added]);
+    } finally {
+      tracker.end();
+      setBusy(false);
     }
-    setPaths((p) => [...p, ...added]);
-    setBusy(false);
   }
 
   /** Drops a just-uploaded file; it isn't referenced by any row yet, so deleting it from Storage is safe. */
@@ -41,8 +52,13 @@ export default function PhotoPicker({ babyId, name, label = "Add photos", accept
     setErr("");
     setPaths((p) => p.filter((x) => x !== path));
     if (!path.startsWith(`${babyId}/`)) return;
-    const { error } = await createClient().storage.from("baby-media").remove([path]);
-    if (error) setErr(error.message || "Couldn't delete the file");
+    const release = begin();
+    try {
+      const { error } = await createClient().storage.from("baby-media").remove([path]);
+      if (error) setErr(error.message || "Couldn't delete the file");
+    } finally {
+      release();
+    }
   }
 
   return (

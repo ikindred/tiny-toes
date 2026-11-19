@@ -1,12 +1,13 @@
 "use client";
 import type { ReactNode } from "react";
 import { useConfirm, type ConfirmTone } from "./ConfirmDialog";
+import type { ActionResult } from "@/lib/action-result";
 
 /** Button that opens the confirmation dialog and, once confirmed, runs a server action with the given fields. */
 export default function ConfirmActionButton({
   action, data, title, message, confirmLabel = "Delete", tone = "danger", className, ariaLabel, children,
 }: {
-  action: (formData: FormData) => Promise<void>;
+  action: (formData: FormData) => Promise<ActionResult | void>;
   data: Record<string, string>;
   title: string;
   message: string;
@@ -24,7 +25,9 @@ export default function ConfirmActionButton({
       run: async () => {
         const formData = new FormData();
         Object.entries(data).forEach(([key, value]) => formData.set(key, value));
-        await action(formData);
+        const result = await action(formData);
+        // The dialog shows a thrown error and stays open, so an { error } result is rethrown here.
+        if (result && "error" in result) throw new Error(result.error);
       },
     });
   }

@@ -1,25 +1,32 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { btnCls, inputCls, Card, Field } from "@/components/ui";
+import { runAction, type ActionResult } from "@/lib/action-result";
+import { inputCls, Card, Field } from "@/components/ui";
 import { Avatar } from "@/components/icons";
 import SignOutButton from "@/components/SignOutButton";
 import ReloadOnRestore from "@/components/ReloadOnRestore";
 
-async function createBaby(f: FormData) {
+async function createBaby(f: FormData): Promise<ActionResult> {
   "use server";
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("create_baby", {
-    p_name: String(f.get("name")), p_birth: String(f.get("birth")), p_display: String(f.get("me") || "Parent"),
+  return runAction(async () => {
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("create_baby", {
+      p_name: String(f.get("name")), p_birth: String(f.get("birth")), p_display: String(f.get("me") || "Parent"),
+    });
+    if (error) throw new Error(error.message);
+    redirect("/");
   });
-  if (error) throw new Error(error.message);
-  redirect("/");
 }
-async function joinBaby(f: FormData) {
+async function joinBaby(f: FormData): Promise<ActionResult> {
   "use server";
-  const supabase = await createClient();
-  const { error } = await supabase.rpc("join_baby", { p_code: String(f.get("code")), p_display: String(f.get("me") || "Parent") });
-  if (error) throw new Error(error.message);
-  redirect("/");
+  return runAction(async () => {
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("join_baby", { p_code: String(f.get("code")), p_display: String(f.get("me") || "Parent") });
+    if (error) throw new Error(error.message);
+    redirect("/");
+  });
 }
 
 export default async function Onboarding() {
@@ -39,19 +46,19 @@ export default async function Onboarding() {
       </div>
       {user.email && <p className="break-all text-xs font-semibold text-muted">Signed in as {user.email}</p>}
       <Card title="Create your baby's profile" icon="heart" tone="blush">
-        <form action={createBaby} className="space-y-3">
+        <GuardedForm action={createBaby} className="space-y-3">
           <Field label="Baby's name"><input name="name" required className={inputCls} /></Field>
           <Field label="Birth date"><input name="birth" type="date" required className={inputCls} /></Field>
           <Field label="Your name (shown on entries)"><input name="me" className={inputCls} placeholder="Mama / Papa" /></Field>
-          <button className={btnCls}>Create</button>
-        </form>
+          <SubmitButton>Create</SubmitButton>
+        </GuardedForm>
       </Card>
       <Card title="Or join with an invite code" icon="plus" tone="mint">
-        <form action={joinBaby} className="space-y-3">
+        <GuardedForm action={joinBaby} className="space-y-3">
           <Field label="Invite code"><input name="code" required className={inputCls} /></Field>
           <Field label="Your name"><input name="me" className={inputCls} /></Field>
-          <button className={btnCls}>Join</button>
-        </form>
+          <SubmitButton>Join</SubmitButton>
+        </GuardedForm>
       </Card>
       <p className="px-1 text-center text-sm font-semibold text-muted">Got an invite link? Open it from your email.</p>
     </main>

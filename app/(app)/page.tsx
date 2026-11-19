@@ -1,3 +1,5 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { requireBaby, todayStr, nowHHMM } from "@/lib/baby";
 import { Card, ghostBtn, fmtDate, KindDot, type Kind } from "@/components/ui";
@@ -54,17 +56,17 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
                       {t}{done ? " · given" : overdue ? " · overdue" : ""}
                     </p>
                   </div>
-                  <form action={logDose}>
+                  <GuardedForm action={logDose}>
                     <input type="hidden" name="medication_id" value={m.id} />
                     <input type="hidden" name="date" value={today} />
                     <input type="hidden" name="time" value={t} />
                     <input type="hidden" name="undo" value={String(done)} />
-                    {done ? <button className={ghostBtn}>Undo</button> : (
-                      <button className="flex min-h-11 items-center gap-1.5 rounded-full bg-teal pl-3 pr-4 text-[13px] font-extrabold text-white shadow-[0_3px_0_#1e5443] active:translate-y-px active:shadow-none">
+                    {done ? <SubmitButton className={ghostBtn}>Undo</SubmitButton> : (
+                      <SubmitButton className="flex min-h-11 items-center gap-1.5 rounded-full bg-teal pl-3 pr-4 text-[13px] font-extrabold text-white shadow-[0_3px_0_#1e5443] active:translate-y-px active:shadow-none">
                         <Icon name="check" size={18} strokeWidth={3} />Given
-                      </button>
+                      </SubmitButton>
                     )}
-                  </form>
+                  </GuardedForm>
                 </li>
               );
             })}

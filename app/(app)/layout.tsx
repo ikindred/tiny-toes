@@ -4,6 +4,7 @@ import NavBar from "@/components/NavBar";
 import { Icon } from "@/components/icons";
 import BabyAvatar from "@/components/BabyAvatar";
 import { ConfirmProvider } from "@/components/ConfirmDialog";
+import SignOutButton from "@/components/SignOutButton";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const { supabase, baby } = await requireBaby();
@@ -31,9 +32,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </span>
             <div className="flex items-center gap-1 lg:hidden">
               <Link href="/family" className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-muted underline">Family</Link>
-              <form action="/auth/signout" method="post">
-                <button className="min-h-11 px-2 text-xs font-semibold text-muted underline">Sign out</button>
-              </form>
+              <Link href="/settings" className="inline-flex min-h-11 items-center px-2 text-xs font-semibold text-muted underline">Notifications</Link>
+              <SignOutButton variant="link" />
             </div>
           </div>
           <Icon name="star" size={14} filled strokeWidth={1} className="pointer-events-none absolute left-1/2 top-3.5 text-[#f3c443]" />

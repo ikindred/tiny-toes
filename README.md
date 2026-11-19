@@ -41,6 +41,29 @@ On Vercel (Project → Settings → Environment Variables), add the same variabl
 script's address there too, `EMAIL_TEST_TO`. If `RESEND_API_KEY` or `EMAIL_FROM` is missing the app still runs; sending just
 returns "Email is not configured".
 
+## Notification emails (appointments and medications)
+A cron route, `app/api/cron/notify/route.ts`, emails every baby member when an appointment or a medication dose is due (and
+when a dose is still not marked Given after a delay). Each parent turns kinds on or off under **Notifications** (`/settings`).
+It reuses `sendEmail` and `renderEmail`; the kinds live in `lib/notifications/registry.ts`.
+
+Environment variables (names only; add real values to `.env.local` yourself, and to Vercel for Production and Preview):
+```
+CRON_SECRET=<a long random string, e.g. from: openssl rand -hex 32>
+SUPABASE_SERVICE_ROLE_KEY=<Supabase -> Project Settings -> API Keys -> secret key>
+```
+`SUPABASE_SERVICE_ROLE_KEY` bypasses row-level security: server only, never `NEXT_PUBLIC_`, never committed.
+
+Test locally (needs the dev server running; `dry=1` sends and logs nothing):
+```
+curl -H "Authorization: Bearer $CRON_SECRET" "localhost:3000/api/cron/notify?dry=1"
+```
+Without the correct bearer secret the route answers 401. A real run (without `?dry=1`) emails whatever is due in the last 15
+minutes; running it twice sends nothing new, because each reminder is claimed in `notification_log` before it is sent.
+
+Scheduling: nothing runs until the app is deployed. Vercel Hobby cron is once a day, so use Supabase `pg_cron` + `pg_net`
+instead. The SQL (with the three diagnostic queries) is the commented block at the bottom of
+`supabase/migrations/*_notifications.sql`; run it once in the Supabase SQL editor with your deployed URL and `CRON_SECRET`.
+
 ## Notes
 - Free Supabase projects pause after ~1 week idle and have no backups; consider Pro once you rely on it.
 - Photos are compressed client-side (~0.5 MB, max 1920px) before upload.

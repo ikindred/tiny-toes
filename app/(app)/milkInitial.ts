@@ -8,6 +8,7 @@ export function milkInitial(log: MilkLog, urls: Record<string, string>): MilkFor
     type: log.milk_type,
     state: log.milk_state,
     location: log.milk_location,
+    thawMethod: log.milk_thaw_method,
     time: toLocalInput(log.logged_at),
     note: log.note ?? "",
     photos: log.photo_paths.filter((p) => urls[p]).map((path) => ({ path, url: urls[path] })),

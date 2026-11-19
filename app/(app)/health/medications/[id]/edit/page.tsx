@@ -1,7 +1,9 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireBaby, signUrls } from "@/lib/baby";
-import { Card, Field, btnCls, ghostBtn, inputCls } from "@/components/ui";
+import { Card, Field, ghostBtn, inputCls } from "@/components/ui";
 import PhotoPicker from "@/components/PhotoPicker";
 import ExistingPhotos from "@/components/ExistingPhotos";
 import { updateMedication } from "../../../../actions";
@@ -18,7 +20,7 @@ export default async function EditMedication({ params }: { params: Promise<{ id:
   return (
     <div className="md:col-span-2">
       <Card title="Edit medication" icon="pill" tone="mint">
-        <form action={updateMedication} className="space-y-3">
+        <GuardedForm action={updateMedication} className="space-y-3">
           <input type="hidden" name="id" value={med.id} />
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name"><input name="name" required defaultValue={med.name} className={inputCls} /></Field>
@@ -30,10 +32,10 @@ export default async function EditMedication({ params }: { params: Promise<{ id:
           <ExistingPhotos photos={photos} name="removed" />
           <PhotoPicker babyId={baby.id} name="photos" label="Add a photo (bottle, tube…)" />
           <div className="flex gap-2">
-            <button className={btnCls}>Save changes</button>
+            <SubmitButton>Save changes</SubmitButton>
             <Link href="/health" className={ghostBtn}>Cancel</Link>
           </div>
-        </form>
+        </GuardedForm>
       </Card>
     </div>
   );

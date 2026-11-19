@@ -5,13 +5,15 @@ import { Field, btnCls, ghostBtn, inputCls } from "./ui";
 import PhotoPicker from "./PhotoPicker";
 import ExistingPhotos from "./ExistingPhotos";
 import { addMilkLog, updateMilkLog } from "@/app/(app)/actions";
+import MilkHelpSheet from "./MilkHelpSheet";
+import { useGuardedAction, usePending } from "./pending";
 import {
-  MILK_LOCATIONS, MILK_STATES, MILK_TYPES, clockLabel, milkLocationLabel, milkStateLabel, milkTypeLabel, toLocalInputValue,
-  type MilkFormInitial, type MilkLocation, type MilkState, type MilkType,
+  FREEZER_HELPER_TEXT, MILK_GUIDANCE_NOTE, MILK_LOCATIONS, MILK_STATES, MILK_THAW_METHODS, MILK_TYPES, clockLabel,
+  isSaveBlocked, milkLocationLabel, milkStateLabel, milkThawLabel, milkTypeLabel, milkWarnings, toLocalInputValue,
+  type MilkFormInitial, type MilkLocation, type MilkSelection, type MilkState, type MilkThawMethod, type MilkType,
 } from "@/lib/milk";
 
-const GUIDANCE_NOTE = "Based on CDC guidance for healthy full-term babies. Check with your pediatrician.";
-const SAVE_FAILURE = "Couldn't save. Check your connection and try again.";
+const FORMULA_NOT_FROZEN_HINT = "Prepared formula should not be frozen.";
 
 /** Opens the milk sheet: a big "Milk" tile to add a note, or a small Edit button for an existing one. */
 export default function MilkSheet({ babyId, tz, initial, variant }: {
@@ -48,8 +50,25 @@ function MilkDialog({ babyId, initial, initialTime, onClose }: {
   const [type, setType] = useState<MilkType>(initial?.type ?? "breast");
   const [state, setState] = useState<MilkState>(initial?.state ?? "fresh");
   const [location, setLocation] = useState<MilkLocation>(initial?.location ?? "room");
-  const [isSaving, setIsSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [thawMethod, setThawMethod] = useState<MilkThawMethod>(initial?.thawMethod ?? "fridge");
+  const { run, isPending: isSaving, error } = useGuardedAction();
+  const { isUploading } = usePending();
+
+  const isFormula = type === "formula";
+  const selection: MilkSelection = {
+    type, state, location: state === "fresh" ? location : null, thawMethod: state === "thawed" ? thawMethod : null,
+  };
+  const warnings = milkWarnings(selection);
+  const isBlocked = isSaveBlocked(selection);
+
+  // Formula can never be frozen or thawed, so switching to formula steps those choices back.
+  function onTypeChange(next: MilkType) {
+    setType(next);
+    if (next === "formula") {
+      if (state === "thawed") setState("fresh");
+      if (location === "freezer") setLocation("room");
+    }
+  }
 
   // Native modal <dialog>: focus trap, Esc, inert background, focus returns to the trigger on close.
   useEffect(() => {
@@ -67,20 +86,8 @@ function MilkDialog({ babyId, initial, initialTime, onClose }: {
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const formData = new FormData(e.currentTarget);
-    setIsSaving(true);
-    setError("");
-    try {
-      const result = initial ? await updateMilkLog(formData) : await addMilkLog(formData);
-      if ("error" in result) {
-        setError(result.error);
-        setIsSaving(false);
-        return;
-      }
-      onClose();
-    } catch {
-      setError(SAVE_FAILURE);
-      setIsSaving(false);
-    }
+    const isOk = await run(() => (initial ? updateMilkLog(formData) : addMilkLog(formData)));
+    if (isOk) onClose();
   }
 
   const cancel = () => { if (!isSaving) onClose(); };
@@ -96,20 +103,28 @@ function MilkDialog({ babyId, initial, initialTime, onClose }: {
           <span className="flex size-11 flex-none items-center justify-center rounded-full bg-lav text-[#5b3fa6]">
             <Icon name="milk" size={22} />
           </span>
-          <h2 id={titleId} className="font-display text-xl font-semibold text-ink">{initial ? "Edit milk note" : "Milk note"}</h2>
+          <h2 id={titleId} className="min-w-0 flex-1 font-display text-xl font-semibold text-ink">{initial ? "Edit milk note" : "Milk note"}</h2>
+          <MilkHelpSheet />
         </div>
         {initial && <input type="hidden" name="id" value={initial.id} />}
 
-        <Choice legend="Milk" name="milk_type" options={MILK_TYPES} value={type} onChange={setType} labelOf={milkTypeLabel} />
-        <Choice legend="State" name="milk_state" options={MILK_STATES} value={state} onChange={setState} labelOf={milkStateLabel} />
+        <Choice legend="Milk" name="milk_type" options={MILK_TYPES} value={type} onChange={onTypeChange} labelOf={milkTypeLabel} />
+        <Choice legend="State" name="milk_state" options={MILK_STATES} value={state} onChange={setState} labelOf={milkStateLabel}
+          disabled={isFormula ? ["thawed"] : []} />
+        {isFormula && <p className="text-xs font-semibold text-muted">Thawed isn&apos;t available for formula. {FORMULA_NOT_FROZEN_HINT}</p>}
         {state === "fresh" && (
-          <Choice legend="Kept in" name="milk_location" options={MILK_LOCATIONS} value={location} onChange={setLocation} labelOf={milkLocationLabel} />
+          <>
+            <Choice legend="Kept in" name="milk_location" options={MILK_LOCATIONS} value={location} onChange={setLocation} labelOf={milkLocationLabel}
+              disabled={isFormula ? ["freezer"] : []} />
+            {isFormula && <p className="text-xs font-semibold text-muted">Freezer is off for formula. {FORMULA_NOT_FROZEN_HINT}</p>}
+            {!isFormula && location === "freezer" && <p className="text-xs font-semibold text-muted">{FREEZER_HELPER_TEXT}</p>}
+          </>
         )}
-        {type === "formula" && state === "leftover" && (
-          <p className="rounded-2xl bg-butter px-3.5 py-2.5 text-[13px] font-bold text-[#6b4a00]">Discard, do not refrigerate.</p>
+        {state === "thawed" && (
+          <Choice legend="Thawed" name="milk_thaw_method" options={MILK_THAW_METHODS} value={thawMethod} onChange={setThawMethod} labelOf={milkThawLabel} />
         )}
 
-        <Field label={clockLabel(type, state)}>
+        <Field label={clockLabel(type, state, selection.location, selection.thawMethod)}>
           <input type="datetime-local" name="logged_at" required defaultValue={initialTime} className={inputCls} />
         </Field>
         <Field label="Note (optional)">
@@ -118,19 +133,31 @@ function MilkDialog({ babyId, initial, initialTime, onClose }: {
         {initial && <ExistingPhotos photos={initial.photos} name="removed" />}
         <PhotoPicker babyId={babyId} name="photos" />
 
+        {warnings.length > 0 && (
+          <div className="space-y-2">
+            {warnings.map((w) => (
+              <p key={w.id} role="note" className={`flex gap-2.5 rounded-2xl px-3.5 py-2.5 text-[13px] font-bold leading-relaxed ${
+                w.severity === "firm" ? "border-2 border-berry bg-white text-berry-ink" : "bg-butter text-[#6b4a00]"}`}>
+                <Icon name={w.severity === "firm" ? "alert" : "info"} size={18} className="mt-0.5 flex-none" />
+                <span><span className="font-extrabold">{w.severity === "firm" ? "Important: " : "Not recommended: "}</span>{w.message}</span>
+              </p>
+            ))}
+          </div>
+        )}
         {error && <p role="alert" className="text-sm font-bold text-alert">{error}</p>}
         <div className="flex gap-2">
-          <button className={btnCls} disabled={isSaving}>{isSaving ? "Saving…" : "Save"}</button>
+          <button className={`${btnCls} disabled:opacity-50`} disabled={isSaving || isBlocked || isUploading}>{isSaving ? "Saving…" : isUploading ? "Uploading…" : "Save"}</button>
           <button type="button" onClick={cancel} disabled={isSaving} className={`${ghostBtn} disabled:opacity-50`}>Cancel</button>
         </div>
-        <p className="text-xs font-semibold text-muted">{GUIDANCE_NOTE}</p>
+        <p className="text-xs font-semibold text-muted">{MILK_GUIDANCE_NOTE}</p>
       </form>
     </dialog>
   );
 }
 
-function Choice<T extends string>({ legend, name, options, value, onChange, labelOf }: {
+function Choice<T extends string>({ legend, name, options, value, onChange, labelOf, disabled = [] }: {
   legend: string; name: string; options: readonly T[]; value: T; onChange: (next: T) => void; labelOf: (option: T) => string;
+  disabled?: readonly T[];
 }) {
   return (
     <fieldset className="space-y-1">
@@ -138,8 +165,9 @@ function Choice<T extends string>({ legend, name, options, value, onChange, labe
       <div className="flex flex-wrap gap-2">
         {options.map((option) => (
           <label key={option} className="relative">
-            <input type="radio" name={name} value={option} checked={value === option} onChange={() => onChange(option)} className="peer sr-only" />
-            <span className="inline-flex min-h-11 cursor-pointer items-center rounded-full border-2 border-edge bg-white px-4 text-[13px] font-bold text-ink peer-checked:border-berry peer-checked:bg-berry peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-berry">
+            <input type="radio" name={name} value={option} checked={value === option} disabled={disabled.includes(option)}
+              onChange={() => onChange(option)} className="peer sr-only" />
+            <span className="inline-flex min-h-11 cursor-pointer items-center rounded-full border-2 border-edge bg-white px-4 text-[13px] font-bold text-ink peer-checked:border-berry peer-checked:bg-berry peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-berry peer-disabled:cursor-not-allowed peer-disabled:text-muted peer-disabled:line-through peer-disabled:opacity-50">
               {labelOf(option)}
             </span>
           </label>

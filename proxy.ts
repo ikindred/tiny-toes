@@ -21,7 +21,8 @@ export async function proxy(request: NextRequest) {
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
   // Invite links must open while signed out: the invitee signs up or signs in from that page.
-  const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/invite/");
+  // /api/cron/ is called by pg_cron with no session; the route itself requires the bearer CRON_SECRET.
+  const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/invite/") || path.startsWith("/api/cron/");
   if (!user && !isPublic) {
     return NextResponse.redirect(new URL("/login", request.url));
   }

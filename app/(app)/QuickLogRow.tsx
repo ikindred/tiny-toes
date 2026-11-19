@@ -1,8 +1,10 @@
+import GuardedForm from "@/components/GuardedForm";
+import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { TZ, fmtLogTime, toLocalInput } from "@/lib/baby";
-import { describeMilk, type MilkLog } from "@/lib/milk";
+import { describeMilk, logSelection, type MilkLog } from "@/lib/milk";
 import MilkSheet from "@/components/MilkSheet";
-import { Field, Thumbs, btnCls, ghostBtn, inputCls } from "@/components/ui";
+import { Field, Thumbs, ghostBtn, inputCls } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
 import ExistingPhotos from "@/components/ExistingPhotos";
@@ -34,7 +36,7 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
           </p>
           {milk && (
             <p className="text-[13px] font-semibold text-muted">
-              {describeMilk({ type: milk.milk_type, state: milk.milk_state, location: milk.milk_location })}
+              {describeMilk(logSelection(milk))}
               {" · "}
               {milk.milk_closed_at
                 ? (milk.milk_closed_reason === "finished" ? "Finished" : "Discarded")
@@ -56,7 +58,7 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
           <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-full border-2 border-edge bg-ground px-4 text-[13px] font-bold text-muted">
             <Icon name="edit" size={16} />Note / photo / time
           </summary>
-          <form action={updateQuickLog} className="mt-3 space-y-3">
+          <GuardedForm action={updateQuickLog} className="mt-3 space-y-3">
             <input type="hidden" name="id" value={log.id} />
             <input type="hidden" name="return_to" value={returnTo} />
             <Field label="Time">
@@ -68,10 +70,10 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
             <ExistingPhotos photos={photos} name="removed" />
             <PhotoPicker babyId={babyId} name="photos" />
             <div className="flex gap-2">
-              <button className={btnCls}>Save</button>
+              <SubmitButton>Save</SubmitButton>
               <Link href={returnTo} className={ghostBtn}>Cancel</Link>
             </div>
-          </form>
+          </GuardedForm>
         </details>
       )}
     </li>

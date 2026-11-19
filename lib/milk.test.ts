@@ -73,7 +73,7 @@ test("parseMilkSelection keeps a valid fresh selection and rejects unknown value
   assert.deepEqual(parseMilkSelection({ type: "breast", state: "fresh", location: "fridge" }),
     { type: "breast", state: "fresh", location: "fridge" });
   assert.throws(() => parseMilkSelection({ type: "goat", state: "fresh", location: "room" }), /breast milk or formula/);
-  assert.throws(() => parseMilkSelection({ type: "breast", state: "frozen", location: null }), /fresh, warmed or leftover/);
+  assert.throws(() => parseMilkSelection({ type: "breast", state: "frozen", location: null }), /fresh, warmed, leftover or thawed/);
   assert.throws(() => parseMilkSelection({ type: null, state: null, location: null }), /breast milk or formula/);
 });
 

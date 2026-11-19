@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { requireBaby, TZ_OFFSET } from "@/lib/baby";
 import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
 import { computeDiscardBy, parseMilkSelection, type MilkResult } from "@/lib/milk";
-import type { ActionResult } from "@/lib/action-result";
+import { runAction, type ActionResult } from "@/lib/action-result";
 
 const s = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -22,68 +22,74 @@ const must = (err: { message: string } | null) => { if (err) throw new Error(err
 const parseTimes = (f: FormData) =>
   (s(f, "times") || "").split(",").map((t) => t.trim()).filter((t) => /^\d{2}:\d{2}$/.test(t)).sort();
 
-export async function addEntry(f: FormData) {
-  const { supabase, baby } = await requireBaby();
-  const title = s(f, "title");
-  if (!title) return;
-  const kind = ["moment", "milestone", "concern"].includes(s(f, "kind") || "") ? s(f, "kind") : "moment";
-  const { error } = await supabase.from("entries").insert({
-    baby_id: baby.id, kind, title, body: s(f, "body"),
-    entry_date: s(f, "entry_date") || undefined, photo_paths: arr(f, "photos"),
+export async function addEntry(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, baby } = await requireBaby();
+    const title = s(f, "title");
+    if (!title) return;
+    const kind = ["moment", "milestone", "concern"].includes(s(f, "kind") || "") ? s(f, "kind") : "moment";
+    const { error } = await supabase.from("entries").insert({
+      baby_id: baby.id, kind, title, body: s(f, "body"),
+      entry_date: s(f, "entry_date") || undefined, photo_paths: arr(f, "photos"),
+    });
+    must(error); revalidatePath("/diary"); revalidatePath("/");
   });
-  must(error); revalidatePath("/diary"); revalidatePath("/");
 }
 
 const KINDS = ["moment", "milestone", "concern"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Edits title/kind/date/body/photos in place. `resolved` is deliberately never written. */
-export async function updateEntry(f: FormData) {
-  const { supabase } = await requireBaby();
-  const id = s(f, "id");
-  const title = s(f, "title");
-  const kind = s(f, "kind");
-  const entryDate = s(f, "entry_date");
-  if (!id) throw new Error("Missing entry id.");
-  if (!title) throw new Error("Title is required.");
-  if (!kind || !KINDS.includes(kind)) throw new Error("Invalid entry type.");
-  if (!entryDate || !DATE_RE.test(entryDate)) throw new Error("Invalid date.");
+export async function updateEntry(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    const id = s(f, "id");
+    const title = s(f, "title");
+    const kind = s(f, "kind");
+    const entryDate = s(f, "entry_date");
+    if (!id) throw new Error("Missing entry id.");
+    if (!title) throw new Error("Title is required.");
+    if (!kind || !KINDS.includes(kind)) throw new Error("Invalid entry type.");
+    if (!entryDate || !DATE_RE.test(entryDate)) throw new Error("Invalid date.");
 
-  // RLS scopes this to the user's babies: no row means missing or not a member.
-  const { data: current, error: readError } = await supabase
-    .from("entries").select("baby_id, photo_paths").eq("id", id).maybeSingle();
-  must(readError);
-  if (!current) throw new Error("Entry not found, or you don't have access to it.");
+    // RLS scopes this to the user's babies: no row means missing or not a member.
+    const { data: current, error: readError } = await supabase
+      .from("entries").select("baby_id, photo_paths").eq("id", id).maybeSingle();
+    must(readError);
+    if (!current) throw new Error("Entry not found, or you don't have access to it.");
 
-  const folder = `${current.baby_id}/`;
-  const isOwnPath = (p: string) => p.startsWith(folder) && !p.includes("..");
-  const existing: string[] = current.photo_paths ?? [];
-  // Only paths the row really holds can be removed; new paths must live in this baby's folder.
-  const removed = arr(f, "removed").filter((p) => existing.includes(p) && isOwnPath(p));
-  const added = arr(f, "photos").filter((p) => isOwnPath(p) && !existing.includes(p));
-  const photoPaths = [...existing.filter((p) => !removed.includes(p)), ...added];
+    const folder = `${current.baby_id}/`;
+    const isOwnPath = (p: string) => p.startsWith(folder) && !p.includes("..");
+    const existing: string[] = current.photo_paths ?? [];
+    // Only paths the row really holds can be removed; new paths must live in this baby's folder.
+    const removed = arr(f, "removed").filter((p) => existing.includes(p) && isOwnPath(p));
+    const added = arr(f, "photos").filter((p) => isOwnPath(p) && !existing.includes(p));
+    const photoPaths = [...existing.filter((p) => !removed.includes(p)), ...added];
 
-  const { data: updated, error } = await supabase.from("entries")
-    .update({ kind, title, body: s(f, "body"), entry_date: entryDate, photo_paths: photoPaths })
-    .eq("id", id).select("id");
-  must(error);
-  if (!updated?.length) throw new Error("Couldn't save: the entry was not updated (it may have been deleted or you lack access).");
+    const { data: updated, error } = await supabase.from("entries")
+      .update({ kind, title, body: s(f, "body"), entry_date: entryDate, photo_paths: photoPaths })
+      .eq("id", id).select("id");
+    must(error);
+    if (!updated?.length) throw new Error("Couldn't save: the entry was not updated (it may have been deleted or you lack access).");
 
-  // Storage cleanup only after the DB write succeeded; a failure here leaves an orphan file, never a lost photo.
-  if (removed.length) {
-    const { error: removeError } = await supabase.storage.from("baby-media").remove(removed);
-    if (removeError) console.error("updateEntry: orphaned files after save", removed, removeError.message);
-  }
-  revalidatePath("/diary"); revalidatePath("/");
-  redirect("/diary");
+    // Storage cleanup only after the DB write succeeded; a failure here leaves an orphan file, never a lost photo.
+    if (removed.length) {
+      const { error: removeError } = await supabase.storage.from("baby-media").remove(removed);
+      if (removeError) console.error("updateEntry: orphaned files after save", removed, removeError.message);
+    }
+    revalidatePath("/diary"); revalidatePath("/");
+    redirect("/diary");
+  });
 }
 
-export async function toggleResolved(f: FormData) {
-  const { supabase } = await requireBaby();
-  const id = s(f, "id"); if (!id) return;
-  const resolved = s(f, "resolved") === "true";
-  must((await supabase.from("entries").update({ resolved: !resolved }).eq("id", id)).error);
-  revalidatePath("/diary");
+export async function toggleResolved(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    const id = s(f, "id"); if (!id) return;
+    const resolved = s(f, "resolved") === "true";
+    must((await supabase.from("entries").update({ resolved: !resolved }).eq("id", id)).error);
+    revalidatePath("/diary");
+  });
 }
 
 const FILE_COLUMN: Record<string, string> = {
@@ -103,82 +109,96 @@ async function deleteWithFiles(table: string, id: string) {
   if (row?.baby_id) await removeStorageFiles(supabase, row.baby_id, row[col] ?? []);
 }
 
-export async function deleteRow(f: FormData) {
-  const table = s(f, "table"), id = s(f, "id");
-  const allowed = ["entries", "measurements", "doctor_notes", "medications", "appointments"];
-  if (!table || !id || !allowed.includes(table)) return;
-  await deleteWithFiles(table, id);
-  ["/", "/diary", "/growth", "/health", "/calendar"].forEach((p) => revalidatePath(p));
+export async function deleteRow(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const table = s(f, "table"), id = s(f, "id");
+    const allowed = ["entries", "measurements", "doctor_notes", "medications", "appointments"];
+    if (!table || !id || !allowed.includes(table)) return;
+    await deleteWithFiles(table, id);
+    ["/", "/diary", "/growth", "/health", "/calendar"].forEach((p) => revalidatePath(p));
+  });
 }
 
-export async function addMeasurement(f: FormData) {
-  const { supabase, baby } = await requireBaby();
-  const weight_kg = n(f, "weight_kg"), height_cm = n(f, "height_cm"), head_cm = n(f, "head_cm");
-  if (weight_kg === null && height_cm === null && head_cm === null) return;
-  must((await supabase.from("measurements").insert({
-    baby_id: baby.id, measured_on: s(f, "measured_on") || undefined,
-    weight_kg, height_cm, head_cm, note: s(f, "note"),
-    photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
-  })).error);
-  revalidatePath("/growth"); revalidatePath("/");
+export async function addMeasurement(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, baby } = await requireBaby();
+    const weight_kg = n(f, "weight_kg"), height_cm = n(f, "height_cm"), head_cm = n(f, "head_cm");
+    if (weight_kg === null && height_cm === null && head_cm === null) return;
+    must((await supabase.from("measurements").insert({
+      baby_id: baby.id, measured_on: s(f, "measured_on") || undefined,
+      weight_kg, height_cm, head_cm, note: s(f, "note"),
+      photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
+    })).error);
+    revalidatePath("/growth"); revalidatePath("/");
+  });
 }
 
-export async function addDoctorNote(f: FormData) {
-  const { supabase, baby } = await requireBaby();
-  const summary = s(f, "summary"); if (!summary) return;
-  must((await supabase.from("doctor_notes").insert({
-    baby_id: baby.id, visit_date: s(f, "visit_date") || undefined,
-    doctor: s(f, "doctor"), clinic: s(f, "clinic"), summary,
-    instructions: s(f, "instructions"), file_paths: arr(f, "files"),
-  })).error);
-  revalidatePath("/health");
+export async function addDoctorNote(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, baby } = await requireBaby();
+    const summary = s(f, "summary"); if (!summary) return;
+    must((await supabase.from("doctor_notes").insert({
+      baby_id: baby.id, visit_date: s(f, "visit_date") || undefined,
+      doctor: s(f, "doctor"), clinic: s(f, "clinic"), summary,
+      instructions: s(f, "instructions"), file_paths: arr(f, "files"),
+    })).error);
+    revalidatePath("/health");
+  });
 }
 
-export async function addMedication(f: FormData) {
-  const { supabase, baby } = await requireBaby();
-  const name = s(f, "name"); if (!name) return;
-  must((await supabase.from("medications").insert({
-    baby_id: baby.id, name, dose: s(f, "dose"), times: parseTimes(f),
-    start_date: s(f, "start_date") || undefined, end_date: s(f, "end_date"), notes: s(f, "notes"),
-    photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
-  })).error);
-  revalidatePath("/health"); revalidatePath("/");
+export async function addMedication(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, baby } = await requireBaby();
+    const name = s(f, "name"); if (!name) return;
+    must((await supabase.from("medications").insert({
+      baby_id: baby.id, name, dose: s(f, "dose"), times: parseTimes(f),
+      start_date: s(f, "start_date") || undefined, end_date: s(f, "end_date"), notes: s(f, "notes"),
+      photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
+    })).error);
+    revalidatePath("/health"); revalidatePath("/");
+  });
 }
 
-export async function stopMedication(f: FormData) {
-  const { supabase } = await requireBaby();
-  const id = s(f, "id"); if (!id) return;
-  must((await supabase.from("medications").update({ active: false }).eq("id", id)).error);
-  revalidatePath("/health"); revalidatePath("/");
+export async function stopMedication(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    const id = s(f, "id"); if (!id) return;
+    must((await supabase.from("medications").update({ active: false }).eq("id", id)).error);
+    revalidatePath("/health"); revalidatePath("/");
+  });
 }
 
-export async function logDose(f: FormData) {
-  const { supabase, baby } = await requireBaby();
-  const medication_id = s(f, "medication_id"), scheduled_for = s(f, "date"), scheduled_time = s(f, "time");
-  if (!medication_id || !scheduled_for || !scheduled_time) return;
-  const undo = s(f, "undo") === "true";
-  if (undo) {
-    must((await supabase.from("med_logs").delete()
-      .eq("medication_id", medication_id).eq("scheduled_for", scheduled_for).eq("scheduled_time", scheduled_time)).error);
-  } else {
-    must((await supabase.from("med_logs").upsert(
-      { medication_id, baby_id: baby.id, scheduled_for, scheduled_time },
-      { onConflict: "medication_id,scheduled_for,scheduled_time" })).error);
-  }
-  revalidatePath("/"); revalidatePath("/health");
+export async function logDose(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, baby } = await requireBaby();
+    const medication_id = s(f, "medication_id"), scheduled_for = s(f, "date"), scheduled_time = s(f, "time");
+    if (!medication_id || !scheduled_for || !scheduled_time) return;
+    const undo = s(f, "undo") === "true";
+    if (undo) {
+      must((await supabase.from("med_logs").delete()
+        .eq("medication_id", medication_id).eq("scheduled_for", scheduled_for).eq("scheduled_time", scheduled_time)).error);
+    } else {
+      must((await supabase.from("med_logs").upsert(
+        { medication_id, baby_id: baby.id, scheduled_for, scheduled_time },
+        { onConflict: "medication_id,scheduled_for,scheduled_time" })).error);
+    }
+    revalidatePath("/"); revalidatePath("/health");
+  });
 }
 
-export async function addAppointment(f: FormData) {
-  const { supabase, baby } = await requireBaby();
-  const title = s(f, "title"), date = s(f, "date"), time = s(f, "time") || "09:00";
-  if (!title || !date) return;
-  // interpret as app timezone (Asia/Manila by default, UTC+8 has no DST)
-  const offset = process.env.APP_TZ_OFFSET || "+08:00";
-  must((await supabase.from("appointments").insert({
-    baby_id: baby.id, title, starts_at: new Date(`${date}T${time}:00${offset}`).toISOString(),
-    location: s(f, "location"), notes: s(f, "notes"),
-  })).error);
-  revalidatePath("/calendar"); revalidatePath("/");
+export async function addAppointment(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, baby } = await requireBaby();
+    const title = s(f, "title"), date = s(f, "date"), time = s(f, "time") || "09:00";
+    if (!title || !date) return;
+    // interpret as app timezone (Asia/Manila by default, UTC+8 has no DST)
+    const offset = process.env.APP_TZ_OFFSET || "+08:00";
+    must((await supabase.from("appointments").insert({
+      baby_id: baby.id, title, starts_at: new Date(`${date}T${time}:00${offset}`).toISOString(),
+      location: s(f, "location"), notes: s(f, "notes"),
+    })).error);
+    revalidatePath("/calendar"); revalidatePath("/");
+  });
 }
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -199,34 +219,38 @@ function requireId(f: FormData): string {
   return id;
 }
 
-export async function updateMedication(f: FormData) {
-  const { supabase } = await requireBaby();
-  const id = requireId(f);
-  const name = s(f, "name");
-  if (!name) throw new Error("Name is required.");
-  await updateRowWithPhotos({
-    supabase, table: "medications", id,
-    fields: { name, dose: s(f, "dose"), times: parseTimes(f) },
-    removed: arr(f, "removed"), added: arr(f, "photos"),
+export async function updateMedication(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    const id = requireId(f);
+    const name = s(f, "name");
+    if (!name) throw new Error("Name is required.");
+    await updateRowWithPhotos({
+      supabase, table: "medications", id,
+      fields: { name, dose: s(f, "dose"), times: parseTimes(f) },
+      removed: arr(f, "removed"), added: arr(f, "photos"),
+    });
+    revalidatePath("/health"); revalidatePath("/");
+    redirect("/health");
   });
-  revalidatePath("/health"); revalidatePath("/");
-  redirect("/health");
 }
 
-export async function updateMeasurement(f: FormData) {
-  const { supabase } = await requireBaby();
-  const id = requireId(f);
-  const measuredOn = s(f, "measured_on");
-  if (!measuredOn || !DATE_ONLY.test(measuredOn)) throw new Error("Invalid date.");
-  const weight_kg = n(f, "weight_kg"), height_cm = n(f, "height_cm"), head_cm = n(f, "head_cm");
-  if (weight_kg === null && height_cm === null && head_cm === null) throw new Error("Enter at least one measurement.");
-  await updateRowWithPhotos({
-    supabase, table: "measurements", id,
-    fields: { measured_on: measuredOn, weight_kg, height_cm, head_cm, note: s(f, "note") },
-    removed: arr(f, "removed"), added: arr(f, "photos"),
+export async function updateMeasurement(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    const id = requireId(f);
+    const measuredOn = s(f, "measured_on");
+    if (!measuredOn || !DATE_ONLY.test(measuredOn)) throw new Error("Invalid date.");
+    const weight_kg = n(f, "weight_kg"), height_cm = n(f, "height_cm"), head_cm = n(f, "head_cm");
+    if (weight_kg === null && height_cm === null && head_cm === null) throw new Error("Enter at least one measurement.");
+    await updateRowWithPhotos({
+      supabase, table: "measurements", id,
+      fields: { measured_on: measuredOn, weight_kg, height_cm, head_cm, note: s(f, "note") },
+      removed: arr(f, "removed"), added: arr(f, "photos"),
+    });
+    revalidatePath("/growth"); revalidatePath("/");
+    redirect("/growth");
   });
-  revalidatePath("/growth"); revalidatePath("/");
-  redirect("/growth");
 }
 
 /** One tap: logs now, then reopens that row on Today so a note/photo/time can be added. */
@@ -238,32 +262,38 @@ const returnToPath = (f: FormData): string => {
 };
 const revalidateQuick = () => { revalidatePath("/"); revalidatePath("/quick"); };
 
-export async function addQuickLog(f: FormData) {
-  const { supabase, baby } = await requireBaby();
-  const kind = s(f, "kind");
-  if (!kind || !QUICK_KINDS.includes(kind)) throw new Error("Invalid log type.");
-  const { data, error } = await supabase.from("quick_logs")
-    .insert({ baby_id: baby.id, kind }).select("id").single();
-  must(error);
-  revalidateQuick();
-  // From /quick the filter is cleared so the new log is visible at the top of today's group.
-  redirect(returnToPath(f).startsWith("/quick") ? `/quick?edit=${data?.id}` : `/?edit=${data?.id}`);
-}
-
-export async function updateQuickLog(f: FormData) {
-  const { supabase } = await requireBaby();
-  await updateRowWithPhotos({
-    supabase, table: "quick_logs", id: requireId(f),
-    fields: { logged_at: localToIso(s(f, "logged_at")), note: s(f, "note") },
-    removed: arr(f, "removed"), added: arr(f, "photos"),
+export async function addQuickLog(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, baby } = await requireBaby();
+    const kind = s(f, "kind");
+    if (!kind || !QUICK_KINDS.includes(kind)) throw new Error("Invalid log type.");
+    const { data, error } = await supabase.from("quick_logs")
+      .insert({ baby_id: baby.id, kind }).select("id").single();
+    must(error);
+    revalidateQuick();
+    // From /quick the filter is cleared so the new log is visible at the top of today's group.
+    redirect(returnToPath(f).startsWith("/quick") ? `/quick?edit=${data?.id}` : `/?edit=${data?.id}`);
   });
-  revalidateQuick();
-  redirect(returnToPath(f));
 }
 
-export async function deleteQuickLog(f: FormData) {
-  await deleteWithFiles("quick_logs", requireId(f));
-  revalidateQuick();
+export async function updateQuickLog(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    await updateRowWithPhotos({
+      supabase, table: "quick_logs", id: requireId(f),
+      fields: { logged_at: localToIso(s(f, "logged_at")), note: s(f, "note") },
+      removed: arr(f, "removed"), added: arr(f, "photos"),
+    });
+    revalidateQuick();
+    redirect(returnToPath(f));
+  });
+}
+
+export async function deleteQuickLog(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    await deleteWithFiles("quick_logs", requireId(f));
+    revalidateQuick();
+  });
 }
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -272,12 +302,14 @@ const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Somethin
 function milkFields(f: FormData) {
   const selection = parseMilkSelection({
     type: s(f, "milk_type"), state: s(f, "milk_state"), location: s(f, "milk_location"),
+    thawMethod: s(f, "milk_thaw_method"),
   });
   const loggedAt = localToIso(s(f, "logged_at"));
   return {
     milk_type: selection.type, milk_state: selection.state, milk_location: selection.location,
+    milk_thaw_method: selection.thawMethod ?? null,
     logged_at: loggedAt,
-    discard_by: computeDiscardBy({ ...selection, clockStart: new Date(loggedAt) }).toISOString(),
+    discard_by: computeDiscardBy({ ...selection, clockStart: new Date(loggedAt), utcOffset: TZ_OFFSET }).toISOString(),
     note: s(f, "note"),
   };
 }
