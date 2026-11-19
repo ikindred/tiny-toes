@@ -31,17 +31,34 @@ afterEach(() => {
   }
 });
 
-test("sendEmail returns 'not configured' (no crash, no network) when the env vars are missing", async () => {
+test("sendEmail returns 'not configured' (no crash, no network) and logs exactly which variable names are missing", async () => {
+  const logged = mock.method(console, "error", () => {});
+  const lines = () => logged.mock.calls.map((call) => String(call.arguments[0]));
+  const run = async () => { logged.mock.resetCalls(); const result = await sendEmail(message); return { result, lines: lines() }; };
+
   delete process.env.RESEND_API_KEY;
   delete process.env.EMAIL_FROM;
-  assert.deepEqual(await sendEmail(message), { ok: false, error: NOT_CONFIGURED });
+  let out = await run();
+  assert.deepEqual(out.result, { ok: false, error: NOT_CONFIGURED });
+  assert.deepEqual(out.lines, ["email not configured: RESEND_API_KEY missing", "email not configured: EMAIL_FROM missing"]);
 
   process.env.RESEND_API_KEY = FAKE_KEY; // key without a sender is still not configured
-  assert.deepEqual(await sendEmail(message), { ok: false, error: NOT_CONFIGURED });
+  out = await run();
+  assert.deepEqual(out.result, { ok: false, error: NOT_CONFIGURED });
+  assert.deepEqual(out.lines, ["email not configured: EMAIL_FROM missing"]);
 
   delete process.env.RESEND_API_KEY;
   process.env.EMAIL_FROM = FROM; // sender without a key too
-  assert.deepEqual(await sendEmail(message), { ok: false, error: NOT_CONFIGURED });
+  out = await run();
+  assert.deepEqual(out.result, { ok: false, error: NOT_CONFIGURED });
+  assert.deepEqual(out.lines, ["email not configured: RESEND_API_KEY missing"]);
+
+  process.env.RESEND_API_KEY = "   "; // present but empty counts as missing
+  out = await run();
+  assert.deepEqual(out.lines, ["email not configured: RESEND_API_KEY missing"]);
+
+  const everything = JSON.stringify(logged.mock.calls.map((call) => call.arguments));
+  assert.ok(!everything.includes(FAKE_KEY) && !everything.includes(FROM), "values never reach the logs");
 });
 
 test("success returns the id, sends from the fixed sender, and always includes a text part", async () => {

@@ -97,6 +97,11 @@ function getClient(apiKey: string): Resend {
 export async function sendEmail(options: EmailOptions): Promise<EmailResult> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
   const from = process.env.EMAIL_FROM?.trim();
-  if (!apiKey || !from) return { ok: false, error: NOT_CONFIGURED };
+  if (!apiKey || !from) {
+    // Names only, never values, so the server log says what to fix without leaking anything.
+    if (!apiKey) console.error("email not configured: RESEND_API_KEY missing");
+    if (!from) console.error("email not configured: EMAIL_FROM missing");
+    return { ok: false, error: NOT_CONFIGURED };
+  }
   return deliverEmail(getClient(apiKey), from, options);
 }
