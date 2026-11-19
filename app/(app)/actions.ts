@@ -1,6 +1,10 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { requireBaby } from "@/lib/baby";
+import { redirect } from "next/navigation";
+import { requireBaby, TZ_OFFSET } from "@/lib/baby";
+import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
+import { computeDiscardBy, parseMilkSelection, type MilkResult } from "@/lib/milk";
+import type { ActionResult } from "@/lib/action-result";
 
 const s = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -15,6 +19,8 @@ const arr = (f: FormData, k: string): string[] => {
   catch { return []; }
 };
 const must = (err: { message: string } | null) => { if (err) throw new Error(err.message); };
+const parseTimes = (f: FormData) =>
+  (s(f, "times") || "").split(",").map((t) => t.trim()).filter((t) => /^\d{2}:\d{2}$/.test(t)).sort();
 
 export async function addEntry(f: FormData) {
   const { supabase, baby } = await requireBaby();
@@ -28,6 +34,50 @@ export async function addEntry(f: FormData) {
   must(error); revalidatePath("/diary"); revalidatePath("/");
 }
 
+const KINDS = ["moment", "milestone", "concern"];
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Edits title/kind/date/body/photos in place. `resolved` is deliberately never written. */
+export async function updateEntry(f: FormData) {
+  const { supabase } = await requireBaby();
+  const id = s(f, "id");
+  const title = s(f, "title");
+  const kind = s(f, "kind");
+  const entryDate = s(f, "entry_date");
+  if (!id) throw new Error("Missing entry id.");
+  if (!title) throw new Error("Title is required.");
+  if (!kind || !KINDS.includes(kind)) throw new Error("Invalid entry type.");
+  if (!entryDate || !DATE_RE.test(entryDate)) throw new Error("Invalid date.");
+
+  // RLS scopes this to the user's babies: no row means missing or not a member.
+  const { data: current, error: readError } = await supabase
+    .from("entries").select("baby_id, photo_paths").eq("id", id).maybeSingle();
+  must(readError);
+  if (!current) throw new Error("Entry not found, or you don't have access to it.");
+
+  const folder = `${current.baby_id}/`;
+  const isOwnPath = (p: string) => p.startsWith(folder) && !p.includes("..");
+  const existing: string[] = current.photo_paths ?? [];
+  // Only paths the row really holds can be removed; new paths must live in this baby's folder.
+  const removed = arr(f, "removed").filter((p) => existing.includes(p) && isOwnPath(p));
+  const added = arr(f, "photos").filter((p) => isOwnPath(p) && !existing.includes(p));
+  const photoPaths = [...existing.filter((p) => !removed.includes(p)), ...added];
+
+  const { data: updated, error } = await supabase.from("entries")
+    .update({ kind, title, body: s(f, "body"), entry_date: entryDate, photo_paths: photoPaths })
+    .eq("id", id).select("id");
+  must(error);
+  if (!updated?.length) throw new Error("Couldn't save: the entry was not updated (it may have been deleted or you lack access).");
+
+  // Storage cleanup only after the DB write succeeded; a failure here leaves an orphan file, never a lost photo.
+  if (removed.length) {
+    const { error: removeError } = await supabase.storage.from("baby-media").remove(removed);
+    if (removeError) console.error("updateEntry: orphaned files after save", removed, removeError.message);
+  }
+  revalidatePath("/diary"); revalidatePath("/");
+  redirect("/diary");
+}
+
 export async function toggleResolved(f: FormData) {
   const { supabase } = await requireBaby();
   const id = s(f, "id"); if (!id) return;
@@ -36,19 +86,28 @@ export async function toggleResolved(f: FormData) {
   revalidatePath("/diary");
 }
 
-export async function deleteRow(f: FormData) {
+const FILE_COLUMN: Record<string, string> = {
+  entries: "photo_paths", medications: "photo_paths", measurements: "photo_paths",
+  quick_logs: "photo_paths", doctor_notes: "file_paths",
+};
+
+/** Deletes the row first; only if that succeeds are its files removed from Storage. */
+async function deleteWithFiles(table: string, id: string) {
   const { supabase } = await requireBaby();
+  const col = FILE_COLUMN[table];
+  const { data: row } = col
+    ? await supabase.from(table).select("*").eq("id", id).maybeSingle()
+    : { data: null };
+  const { error } = await supabase.from(table).delete().eq("id", id);
+  must(error);
+  if (row?.baby_id) await removeStorageFiles(supabase, row.baby_id, row[col] ?? []);
+}
+
+export async function deleteRow(f: FormData) {
   const table = s(f, "table"), id = s(f, "id");
   const allowed = ["entries", "measurements", "doctor_notes", "medications", "appointments"];
   if (!table || !id || !allowed.includes(table)) return;
-  // best-effort remove attached files
-  const col = table === "entries" ? "photo_paths" : table === "doctor_notes" ? "file_paths" : null;
-  if (col) {
-    const { data } = await supabase.from(table).select(col).eq("id", id).single();
-    const paths = (data as Record<string, string[]> | null)?.[col];
-    if (paths?.length) await supabase.storage.from("baby-media").remove(paths);
-  }
-  must((await supabase.from(table).delete().eq("id", id)).error);
+  await deleteWithFiles(table, id);
   ["/", "/diary", "/growth", "/health", "/calendar"].forEach((p) => revalidatePath(p));
 }
 
@@ -59,6 +118,7 @@ export async function addMeasurement(f: FormData) {
   must((await supabase.from("measurements").insert({
     baby_id: baby.id, measured_on: s(f, "measured_on") || undefined,
     weight_kg, height_cm, head_cm, note: s(f, "note"),
+    photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
   })).error);
   revalidatePath("/growth"); revalidatePath("/");
 }
@@ -77,10 +137,10 @@ export async function addDoctorNote(f: FormData) {
 export async function addMedication(f: FormData) {
   const { supabase, baby } = await requireBaby();
   const name = s(f, "name"); if (!name) return;
-  const times = (s(f, "times") || "").split(",").map((t) => t.trim()).filter((t) => /^\d{2}:\d{2}$/.test(t)).sort();
   must((await supabase.from("medications").insert({
-    baby_id: baby.id, name, dose: s(f, "dose"), times,
+    baby_id: baby.id, name, dose: s(f, "dose"), times: parseTimes(f),
     start_date: s(f, "start_date") || undefined, end_date: s(f, "end_date"), notes: s(f, "notes"),
+    photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
   })).error);
   revalidatePath("/health"); revalidatePath("/");
 }
@@ -119,4 +179,193 @@ export async function addAppointment(f: FormData) {
     location: s(f, "location"), notes: s(f, "notes"),
   })).error);
   revalidatePath("/calendar"); revalidatePath("/");
+}
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+const LOCAL_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const QUICK_KINDS = ["pee", "poop", "feed"];
+
+/** Reads a datetime-local value as app-timezone wall-clock time and returns the UTC instant. */
+function localToIso(value: string | null): string {
+  if (!value || !LOCAL_DATETIME.test(value)) throw new Error("Invalid date/time.");
+  const d = new Date(`${value}:00${TZ_OFFSET}`);
+  if (isNaN(d.getTime())) throw new Error("Invalid date/time.");
+  return d.toISOString();
+}
+
+function requireId(f: FormData): string {
+  const id = s(f, "id");
+  if (!id) throw new Error("Missing id.");
+  return id;
+}
+
+export async function updateMedication(f: FormData) {
+  const { supabase } = await requireBaby();
+  const id = requireId(f);
+  const name = s(f, "name");
+  if (!name) throw new Error("Name is required.");
+  await updateRowWithPhotos({
+    supabase, table: "medications", id,
+    fields: { name, dose: s(f, "dose"), times: parseTimes(f) },
+    removed: arr(f, "removed"), added: arr(f, "photos"),
+  });
+  revalidatePath("/health"); revalidatePath("/");
+  redirect("/health");
+}
+
+export async function updateMeasurement(f: FormData) {
+  const { supabase } = await requireBaby();
+  const id = requireId(f);
+  const measuredOn = s(f, "measured_on");
+  if (!measuredOn || !DATE_ONLY.test(measuredOn)) throw new Error("Invalid date.");
+  const weight_kg = n(f, "weight_kg"), height_cm = n(f, "height_cm"), head_cm = n(f, "head_cm");
+  if (weight_kg === null && height_cm === null && head_cm === null) throw new Error("Enter at least one measurement.");
+  await updateRowWithPhotos({
+    supabase, table: "measurements", id,
+    fields: { measured_on: measuredOn, weight_kg, height_cm, head_cm, note: s(f, "note") },
+    removed: arr(f, "removed"), added: arr(f, "photos"),
+  });
+  revalidatePath("/growth"); revalidatePath("/");
+  redirect("/growth");
+}
+
+/** One tap: logs now, then reopens that row on Today so a note/photo/time can be added. */
+// Where quick-log forms send you back to: only "/" or /quick with a plain query string is accepted.
+const RETURN_TO = /^\/(quick(\?[A-Za-z0-9=&_-]*)?)?$/;
+const returnToPath = (f: FormData): string => {
+  const value = s(f, "return_to");
+  return value && RETURN_TO.test(value) ? value : "/";
+};
+const revalidateQuick = () => { revalidatePath("/"); revalidatePath("/quick"); };
+
+export async function addQuickLog(f: FormData) {
+  const { supabase, baby } = await requireBaby();
+  const kind = s(f, "kind");
+  if (!kind || !QUICK_KINDS.includes(kind)) throw new Error("Invalid log type.");
+  const { data, error } = await supabase.from("quick_logs")
+    .insert({ baby_id: baby.id, kind }).select("id").single();
+  must(error);
+  revalidateQuick();
+  // From /quick the filter is cleared so the new log is visible at the top of today's group.
+  redirect(returnToPath(f).startsWith("/quick") ? `/quick?edit=${data?.id}` : `/?edit=${data?.id}`);
+}
+
+export async function updateQuickLog(f: FormData) {
+  const { supabase } = await requireBaby();
+  await updateRowWithPhotos({
+    supabase, table: "quick_logs", id: requireId(f),
+    fields: { logged_at: localToIso(s(f, "logged_at")), note: s(f, "note") },
+    removed: arr(f, "removed"), added: arr(f, "photos"),
+  });
+  revalidateQuick();
+  redirect(returnToPath(f));
+}
+
+export async function deleteQuickLog(f: FormData) {
+  await deleteWithFiles("quick_logs", requireId(f));
+  revalidateQuick();
+}
+
+const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+
+/** Validated milk columns, with discard_by computed here (never trusted from the client). */
+function milkFields(f: FormData) {
+  const selection = parseMilkSelection({
+    type: s(f, "milk_type"), state: s(f, "milk_state"), location: s(f, "milk_location"),
+  });
+  const loggedAt = localToIso(s(f, "logged_at"));
+  return {
+    milk_type: selection.type, milk_state: selection.state, milk_location: selection.location,
+    logged_at: loggedAt,
+    discard_by: computeDiscardBy({ ...selection, clockStart: new Date(loggedAt) }).toISOString(),
+    note: s(f, "note"),
+  };
+}
+
+// The milk actions return { error } instead of throwing so the message survives production error masking.
+// requireBaby() stays outside each try block because it signals redirects by throwing.
+
+export async function addMilkLog(f: FormData): Promise<MilkResult> {
+  const { supabase, baby } = await requireBaby();
+  try {
+    const { error } = await supabase.from("quick_logs").insert({
+      baby_id: baby.id, kind: "milk", ...milkFields(f),
+      photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
+    });
+    must(error);
+    revalidateQuick();
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+export async function updateMilkLog(f: FormData): Promise<MilkResult> {
+  const { supabase } = await requireBaby();
+  try {
+    await updateRowWithPhotos({
+      supabase, table: "quick_logs", id: requireId(f), fields: milkFields(f),
+      removed: arr(f, "removed"), added: arr(f, "photos"),
+    });
+    revalidateQuick();
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** Marks an open milk note as finished or discarded; it then leaves Milk watch. */
+export async function closeMilkLog(f: FormData): Promise<MilkResult> {
+  const { supabase } = await requireBaby();
+  try {
+    const reason = s(f, "reason");
+    if (reason !== "finished" && reason !== "discarded") throw new Error("Invalid reason.");
+    const { data, error } = await supabase.from("quick_logs")
+      .update({ milk_closed_at: new Date().toISOString(), milk_closed_reason: reason })
+      .eq("id", requireId(f)).eq("kind", "milk").is("milk_closed_at", null).select("id");
+    must(error);
+    if (!data?.length) throw new Error("This milk note was already closed or no longer exists.");
+    revalidateQuick();
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+const AVATAR_FILE_PREFIX = "avatar-";
+
+/** Points the baby's profile photo at an already-uploaded file; the previous file is deleted only after the DB update. */
+export async function setBabyAvatar(path: string): Promise<ActionResult> {
+  const { supabase, baby } = await requireBaby();
+  try {
+    if (typeof path !== "string" || !isOwnPath(baby.id, path) || !path.startsWith(`${baby.id}/${AVATAR_FILE_PREFIX}`)) {
+      throw new Error("That photo doesn't belong to this baby.");
+    }
+    const previous = baby.avatar_path;
+    const { data, error } = await supabase.from("babies").update({ avatar_path: path }).eq("id", baby.id).select("id");
+    must(error);
+    if (!data?.length) throw new Error("Couldn't save the photo: you may not have access to this baby.");
+    if (previous && previous !== path) await removeStorageFiles(supabase, baby.id, [previous]);
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
+}
+
+/** Clears the profile photo, then deletes its file (DB first, Storage second). */
+export async function removeBabyAvatar(): Promise<ActionResult> {
+  const { supabase, baby } = await requireBaby();
+  try {
+    const previous = baby.avatar_path;
+    if (!previous) return { ok: true };
+    const { data, error } = await supabase.from("babies").update({ avatar_path: null }).eq("id", baby.id).select("id");
+    must(error);
+    if (!data?.length) throw new Error("Couldn't remove the photo: you may not have access to this baby.");
+    await removeStorageFiles(supabase, baby.id, [previous]);
+    revalidatePath("/", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
 }

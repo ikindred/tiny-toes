@@ -104,6 +104,22 @@ export function Polaroids({ urls }: { urls: string[] }) {
   );
 }
 
+/** Small square photo links (tap to open full size). */
+export function Thumbs({ urls }: { urls: string[] }) {
+  if (!urls.length) return null;
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {urls.map((u) => (
+        <a key={u} href={u} target="_blank" aria-label="Open photo"
+          className="block size-11 overflow-hidden rounded-xl border-2 border-edge bg-white">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={u} alt="" className="size-full object-cover" />
+        </a>
+      ))}
+    </span>
+  );
+}
+
 export function fmtDate(d: string) {
   return new Date(d.length === 10 ? d + "T00:00:00" : d).toLocaleDateString("en-PH", {
     month: "short", day: "numeric", year: "numeric",

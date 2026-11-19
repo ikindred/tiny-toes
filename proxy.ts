@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { safeNextPath } from "@/lib/safe-next";
 
 export async function proxy(request: NextRequest) {
   let response = NextResponse.next({ request });
@@ -19,12 +20,14 @@ export async function proxy(request: NextRequest) {
   );
   const { data: { user } } = await supabase.auth.getUser();
   const path = request.nextUrl.pathname;
-  const isPublic = path.startsWith("/login") || path.startsWith("/auth");
+  // Invite links must open while signed out: the invitee signs up or signs in from that page.
+  const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/invite/");
   if (!user && !isPublic) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
   if (user && path === "/login") {
-    return NextResponse.redirect(new URL("/", request.url));
+    const next = safeNextPath(request.nextUrl.searchParams.get("next"));
+    return NextResponse.redirect(new URL(next ?? "/", request.url));
   }
   return response;
 }

@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { btnCls, inputCls, Card, Field } from "@/components/ui";
 import { Avatar } from "@/components/icons";
+import SignOutButton from "@/components/SignOutButton";
+import ReloadOnRestore from "@/components/ReloadOnRestore";
 
 async function createBaby(f: FormData) {
   "use server";
@@ -20,13 +22,22 @@ async function joinBaby(f: FormData) {
   redirect("/");
 }
 
-export default function Onboarding() {
+export default async function Onboarding() {
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+
   return (
     <main className="mx-auto max-w-md space-y-4 p-6">
-      <div className="flex items-center gap-3">
-        <Avatar />
-        <h1 className="font-display text-3xl font-semibold">Welcome!</h1>
+      <ReloadOnRestore />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Avatar />
+          <h1 className="font-display text-3xl font-semibold">Welcome!</h1>
+        </div>
+        <SignOutButton />
       </div>
+      {user.email && <p className="break-all text-xs font-semibold text-muted">Signed in as {user.email}</p>}
       <Card title="Create your baby's profile" icon="heart" tone="blush">
         <form action={createBaby} className="space-y-3">
           <Field label="Baby's name"><input name="name" required className={inputCls} /></Field>
@@ -42,6 +53,7 @@ export default function Onboarding() {
           <button className={btnCls}>Join</button>
         </form>
       </Card>
+      <p className="px-1 text-center text-sm font-semibold text-muted">Got an invite link? Open it from your email.</p>
     </main>
   );
 }

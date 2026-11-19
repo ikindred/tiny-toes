@@ -6,6 +6,7 @@ import { APP_NAME } from "@/lib/brand";
 
 const TABS: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Today", icon: "home" },
+  { href: "/quick", label: "Quick notes", icon: "quick" },
   { href: "/diary", label: "Diary", icon: "diary" },
   { href: "/growth", label: "Growth", icon: "growth" },
   { href: "/health", label: "Health", icon: "health" },
@@ -19,16 +20,18 @@ export default function NavBar() {
   return (
     <>
       <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 px-3.5 pb-3.5 lg:hidden">
-        <ul className="mx-auto flex max-w-xl gap-1 rounded-[30px] border-2 border-edge bg-white p-1.5 shadow-[0_4px_0_var(--color-lift)]">
+        {/* Six tabs don't fit at 360px with labels: below md only the active tab shows its label (inactive
+            ones keep it for screen readers) and is wider; from md up every tab shows its label. */}
+        <ul className="mx-auto flex max-w-xl gap-0.5 rounded-[30px] border-2 border-edge bg-white p-1.5 shadow-[0_4px_0_var(--color-lift)] md:gap-1">
           {TABS.map((t) => {
             const on = isOn(t.href);
             return (
-              <li key={t.href} className="flex-1">
+              <li key={t.href} className={on ? "min-w-[4.5rem] flex-[2] basis-0 md:min-w-0 md:flex-1" : "min-w-11 flex-1 basis-0"}>
                 <Link href={t.href} aria-current={on ? "page" : undefined}
-                  className={`flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-[22px] text-[11px] ${
+                  className={`flex min-h-14 flex-col items-center justify-center gap-0.5 whitespace-nowrap rounded-[22px] px-1 text-[11px] ${
                     on ? "bg-blush font-bold text-berry-ink" : "font-semibold text-muted"}`}>
                   <Icon name={t.icon} />
-                  {t.label}
+                  <span className={on ? undefined : "sr-only md:not-sr-only"}>{t.label}</span>
                 </Link>
               </li>
             );
@@ -58,9 +61,17 @@ export default function NavBar() {
             })}
           </ul>
         </nav>
-        <form action="/auth/signout" method="post" className="mt-auto px-3">
-          <button className="min-h-11 text-sm font-semibold text-muted underline">Sign out</button>
-        </form>
+        <div className="mt-auto space-y-1.5">
+          <Link href="/family" aria-current={isOn("/family") ? "page" : undefined}
+            className={`flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] ${
+              isOn("/family") ? "bg-blush font-extrabold text-berry-ink" : "font-bold text-muted hover:bg-ground"}`}>
+            <Icon name="family" />
+            Family
+          </Link>
+          <form action="/auth/signout" method="post" className="px-3">
+            <button className="min-h-11 text-sm font-semibold text-muted underline">Sign out</button>
+          </form>
+        </div>
       </aside>
     </>
   );

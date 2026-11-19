@@ -2,6 +2,8 @@ import Link from "next/link";
 import { requireBaby, signUrls, todayStr } from "@/lib/baby";
 import { Card, Details, Field, Tag, Polaroids, btnCls, chipCls, ghostBtn, inputCls, fmtDate, KINDS, type Kind, type Tone } from "@/components/ui";
 import PhotoPicker from "@/components/PhotoPicker";
+import { Icon } from "@/components/icons";
+import ConfirmActionButton from "@/components/ConfirmActionButton";
 import { addEntry, deleteRow, toggleResolved } from "../actions";
 
 const TONE: Record<Kind, Tone> = { milestone: "mint", concern: "butter", moment: "blush" };
@@ -50,17 +52,22 @@ export default async function Diary({ searchParams }: { searchParams: Promise<{ 
           </div>
           {e.body && <p className="whitespace-pre-wrap text-sm font-semibold leading-relaxed">{e.body}</p>}
           <Polaroids urls={e.photo_paths.map((p: string) => urls[p]).filter(Boolean)} />
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
+            <Link href={`/diary/${e.id}/edit`} aria-label={`Edit ${e.title}`}
+              className="inline-flex size-11 items-center justify-center rounded-full border-2 border-edge bg-ground text-muted hover:bg-white">
+              <Icon name="edit" size={20} />
+            </Link>
             {e.kind === "concern" && (
               <form action={toggleResolved}>
                 <input type="hidden" name="id" value={e.id} /><input type="hidden" name="resolved" value={String(e.resolved)} />
                 <button className={ghostBtn}>{e.resolved ? "Reopen" : "Mark resolved"}</button>
               </form>
             )}
-            <form action={deleteRow}>
-              <input type="hidden" name="table" value="entries" /><input type="hidden" name="id" value={e.id} />
-              <button className={ghostBtn}>Delete</button>
-            </form>
+            <ConfirmActionButton action={deleteRow} data={{ table: "entries", id: e.id }} className={ghostBtn}
+              title="Delete this diary entry?"
+              message={`"${e.title}" and its photos will be removed. This can't be undone.`}>
+              Delete
+            </ConfirmActionButton>
           </div>
         </Card>
       ))}

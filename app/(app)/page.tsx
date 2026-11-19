@@ -3,8 +3,11 @@ import { requireBaby, todayStr, nowHHMM } from "@/lib/baby";
 import { Card, ghostBtn, fmtDate, KindDot, type Kind } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { logDose } from "./actions";
+import QuickLogCard from "./QuickLogCard";
+import MilkWatchCard from "./MilkWatchCard";
 
-export default async function Today() {
+export default async function Today({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
+  const { edit } = await searchParams;
   const { supabase, baby } = await requireBaby();
   const today = todayStr(), now = nowHHMM();
 
@@ -27,6 +30,14 @@ export default async function Today() {
 
   return (
     <>
+      <div className="md:col-span-2">
+        <QuickLogCard supabase={supabase} baby={baby} editId={edit} />
+      </div>
+
+      <div className="md:col-span-2">
+        <MilkWatchCard supabase={supabase} baby={baby} />
+      </div>
+
       <Card title="Medications today" icon="pill" tone="mint">
         {doses.length === 0 ? <p className="text-sm font-semibold text-muted">Nothing scheduled.</p> : (
           <ul className="space-y-2">

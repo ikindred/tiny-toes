@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { requireBaby, signUrls, todayStr } from "@/lib/baby";
-import { Card, Details, Field, btnCls, ghostBtn, inputCls, fmtDate } from "@/components/ui";
+import { Card, Details, Field, Polaroids, btnCls, ghostBtn, inputCls, fmtDate } from "@/components/ui";
+import ConfirmActionButton from "@/components/ConfirmActionButton";
 import { Icon } from "@/components/icons";
 import PhotoPicker from "@/components/PhotoPicker";
 import { addDoctorNote, addMedication, deleteRow, stopMedication } from "../actions";
@@ -14,7 +16,10 @@ export default async function Health() {
     supabase.from("doctor_notes").select("*").eq("baby_id", baby.id).order("visit_date", { ascending: false }),
     supabase.from("medications").select("*").eq("baby_id", baby.id).order("active", { ascending: false }).order("created_at", { ascending: false }),
   ]);
-  const urls = await signUrls(supabase, (notes.data ?? []).flatMap((n) => n.file_paths));
+  const urls = await signUrls(supabase, [
+    ...(notes.data ?? []).flatMap((n) => n.file_paths),
+    ...(meds.data ?? []).flatMap((m) => m.photo_paths),
+  ]);
 
   return (
     <>
@@ -31,6 +36,7 @@ export default async function Health() {
             <Field label="End (optional)"><input type="date" name="end_date" className={inputCls} /></Field>
           </div>
           <Field label="Notes"><input name="notes" className={inputCls} placeholder="With food, shake well…" /></Field>
+          <PhotoPicker babyId={baby.id} name="photos" label="Add a photo (bottle, tube…)" />
           <button className={btnCls}>Save</button>
         </form>
       </Details>
@@ -39,9 +45,13 @@ export default async function Health() {
           right={<span className="text-xs font-bold text-muted">{m.active ? "active" : "stopped"}</span>}>
           <p className="text-sm font-bold">{m.dose} · {(m.times as string[]).join(", ") || "no times"} · from {fmtDate(m.start_date)}{m.end_date && ` to ${fmtDate(m.end_date)}`}</p>
           {m.notes && <p className="text-[13px] font-semibold text-muted">{m.notes}</p>}
-          <div className="flex gap-2">
+          <Polaroids urls={m.photo_paths.map((p: string) => urls[p]).filter(Boolean)} />
+          <div className="flex flex-wrap gap-2">
+            <Link href={`/health/medications/${m.id}/edit`} className={ghostBtn}>Edit</Link>
             {m.active && <form action={stopMedication}><input type="hidden" name="id" value={m.id} /><button className={ghostBtn}>Stop</button></form>}
-            <form action={deleteRow}><input type="hidden" name="table" value="medications" /><input type="hidden" name="id" value={m.id} /><button className={ghostBtn}>Delete</button></form>
+            <ConfirmActionButton action={deleteRow} data={{ table: "medications", id: m.id }} className={ghostBtn}
+              title="Delete this medication?"
+              message={`${m.name}, its dose history and its photos will be removed. This can't be undone.`}>Delete</ConfirmActionButton>
           </div>
         </Card>
       ))}
@@ -72,7 +82,9 @@ export default async function Health() {
               ))}
             </ul>
           )}
-          <form action={deleteRow}><input type="hidden" name="table" value="doctor_notes" /><input type="hidden" name="id" value={n.id} /><button className={ghostBtn}>Delete</button></form>
+          <ConfirmActionButton action={deleteRow} data={{ table: "doctor_notes", id: n.id }} className={ghostBtn}
+            title="Delete this doctor's note?"
+            message="The note and its attachments will be removed. This can't be undone.">Delete</ConfirmActionButton>
         </Card>
       ))}
     </>

@@ -1,6 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { safeNextPath } from "@/lib/safe-next";
 
 export async function authenticate(_: string | undefined, f: FormData): Promise<string | undefined> {
   const email = String(f.get("email") || ""), password = String(f.get("password") || "");
@@ -14,7 +15,8 @@ export async function authenticate(_: string | undefined, f: FormData): Promise<
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) return error.message;
   }
-  redirect("/");
+  // Only "/" or an invite link is allowed, so a crafted `next` can't redirect off-site.
+  redirect(safeNextPath(String(f.get("next") ?? "")) ?? "/");
 }
 
 export async function signOut() {

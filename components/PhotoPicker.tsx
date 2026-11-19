@@ -36,6 +36,15 @@ export default function PhotoPicker({ babyId, name, label = "Add photos", accept
     setBusy(false);
   }
 
+  /** Drops a just-uploaded file; it isn't referenced by any row yet, so deleting it from Storage is safe. */
+  async function removePath(path: string) {
+    setErr("");
+    setPaths((p) => p.filter((x) => x !== path));
+    if (!path.startsWith(`${babyId}/`)) return;
+    const { error } = await createClient().storage.from("baby-media").remove([path]);
+    if (error) setErr(error.message || "Couldn't delete the file");
+  }
+
   return (
     <div className="space-y-2">
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border-2 border-dashed border-[#f0a6ba] bg-blush px-4 text-sm font-bold text-berry-ink">
@@ -43,7 +52,19 @@ export default function PhotoPicker({ babyId, name, label = "Add photos", accept
         {busy ? "Uploading…" : label}
         <input type="file" multiple accept={accept} className="hidden" onChange={(e) => onFiles(e.target.files)} />
       </label>
-      {paths.length > 0 && <p className="text-xs font-semibold text-muted">{paths.length} file(s) attached</p>}
+      {paths.length > 0 && (
+        <ul className="space-y-1.5">
+          {paths.map((p, i) => (
+            <li key={p} className="flex items-center justify-between gap-2 rounded-2xl border-2 border-edge bg-white py-1 pl-3 pr-1 text-xs font-semibold text-muted">
+              <span className="truncate">New file {i + 1}</span>
+              <button type="button" onClick={() => removePath(p)} aria-label={`Remove new file ${i + 1}`}
+                className="inline-flex size-11 flex-none items-center justify-center rounded-full text-muted hover:bg-ground">
+                <Icon name="x" size={18} />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       {err && <p className="text-xs font-semibold text-alert">{err}</p>}
       <input type="hidden" name={name} value={JSON.stringify(paths)} />
     </div>

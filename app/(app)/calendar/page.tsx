@@ -2,6 +2,7 @@ import { requireBaby, todayStr } from "@/lib/baby";
 import { Card, Details, Field, btnCls, ghostBtn, inputCls } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { addAppointment, deleteRow } from "../actions";
+import ConfirmActionButton from "@/components/ConfirmActionButton";
 
 export default async function Calendar() {
   const { supabase, baby } = await requireBaby();
@@ -18,7 +19,9 @@ export default async function Calendar() {
         <p className="text-xs font-semibold text-muted">{fmt(a.starts_at)}{a.location && ` · ${a.location}`}</p>
         {a.notes && <p className="text-xs font-semibold text-muted">{a.notes}</p>}
       </div>
-      <form action={deleteRow}><input type="hidden" name="table" value="appointments" /><input type="hidden" name="id" value={a.id} /><button className={ghostBtn}>Remove</button></form>
+      <ConfirmActionButton action={deleteRow} data={{ table: "appointments", id: a.id }} className={ghostBtn}
+        title="Remove this appointment?" confirmLabel="Remove"
+        message={`"${a.title}" will be removed from the calendar. This can't be undone.`}>Remove</ConfirmActionButton>
     </li>
   );
 
