@@ -2,7 +2,11 @@
 import { deriveBatch, isMilkEventKind, isRecentlyClosed, isTerminalStatus, type LifecycleEvent } from "./milk-lifecycle.ts";
 import type { MilkType } from "./milk.ts";
 
-export interface TraceEvent { kind: string; at: string; note?: string | null; voided_at?: string | null }
+export interface TraceEvent {
+  id?: string; kind: string; at: string; note?: string | null; voided_at?: string | null;
+  /** The times this step had before it was corrected, oldest first */
+  editedFrom?: string[];
+}
 
 export interface MilkRowFields {
   kind: string;

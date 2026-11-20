@@ -5,21 +5,28 @@ import MilkHistory from "./MilkHistory";
 import MilkUndoButton from "./MilkUndoButton";
 import InlineDelete from "./InlineDelete";
 import MilkNoticeBox from "./MilkNoticeBox";
-import { milkNotice } from "@/lib/milk-notices";
+import MilkEditDialog, { type MilkDetails } from "./MilkEditDialog";
+import MilkStepEdit from "./MilkStepEdit";
+import { Icon } from "./icons";
+import { ghostBtn } from "./ui";
 import { DELETE_MILK_QUESTION, DELETE_NOTE_QUESTION } from "@/lib/delete-flow";
 import { deleteQuickLog } from "@/app/(app)/actions";
+import { milkNotice } from "@/lib/milk-notices";
 import { useNow } from "./useNow";
 import { describeMilk, type MilkType } from "@/lib/milk";
 import { cacheColumns, deriveBatch, isTerminalStatus, milkStatusLabel } from "@/lib/milk-lifecycle";
 import { feedStepKeys, liveEvents, type TraceEvent } from "@/lib/milk-rows";
+import { canEditMilk, describeCorrection, type Correction, type EffectiveEvent } from "@/lib/milk-edit";
+import { FEED_STEP_MESSAGE } from "@/lib/milk-edit";
 
 /**
- * The whole milk row as a 44px-high button that opens the Milk trace: every step of the batch, read-only,
- * with the same History list as Milk watch. The only change allowed from here is "Undo last step" (which reopens a
- * closed batch), exactly as on the Milk watch card.
+ * The whole milk row as a 44px-high button that opens the Milk trace: every step of the batch with the same History list
+ * as Milk watch, Undo last step, and Edit (batch details and the time of a step). Edits are added to the history as
+ * corrections, marked "Edited" with the old time on tap. Delete sits at the bottom behind its confirm step.
  */
-export default function MilkTrace({ id, type, events, timeZone, utcOffset, ariaLabel, className, children }: {
-  id: string; type: MilkType; events: TraceEvent[]; timeZone: string; utcOffset: string; ariaLabel: string; className?: string; children: ReactNode;
+export default function MilkTrace({ id, type, events, details, corrections, timeZone, utcOffset, ariaLabel, className, children }: {
+  id: string; type: MilkType; events: TraceEvent[]; details: MilkDetails; corrections: Correction[];
+  timeZone: string; utcOffset: string; ariaLabel: string; className?: string; children: ReactNode;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   return (
@@ -27,15 +34,19 @@ export default function MilkTrace({ id, type, events, timeZone, utcOffset, ariaL
       <button type="button" onClick={() => setIsOpen(true)} aria-haspopup="dialog" aria-label={ariaLabel} className={`min-h-11 text-left ${className ?? ""}`}>
         {children}
       </button>
-      {isOpen && <TraceSheet id={id} type={type} events={events} timeZone={timeZone} utcOffset={utcOffset} onClose={() => setIsOpen(false)} />}
+      {isOpen && (
+        <TraceSheet id={id} type={type} events={events} details={details} corrections={corrections} timeZone={timeZone} utcOffset={utcOffset} onClose={() => setIsOpen(false)} />
+      )}
     </>
   );
 }
 
-function TraceSheet({ id, type, events, timeZone, utcOffset, onClose }: {
-  id: string; type: MilkType; events: TraceEvent[]; timeZone: string; utcOffset: string; onClose: () => void;
+function TraceSheet({ id, type, events, details, corrections, timeZone, utcOffset, onClose }: {
+  id: string; type: MilkType; events: TraceEvent[]; details: MilkDetails; corrections: Correction[]; timeZone: string; utcOffset: string; onClose: () => void;
 }) {
   const now = useNow();
+  const [editing, setEditing] = useState<"batch" | { stepId: string } | null>(null);
+  const [openWas, setOpenWas] = useState<string | null>(null);
   const batch = useMemo(() => {
     try { return deriveBatch(type, liveEvents(events), utcOffset); } catch { return null; }
   }, [type, events, utcOffset]);
@@ -43,30 +54,79 @@ function TraceSheet({ id, type, events, timeZone, utcOffset, onClose }: {
   const title = columns ? describeMilk({ type, state: columns.state, location: columns.location, thawMethod: columns.thaw_method }) : "Milk";
   const isClosed = batch ? isTerminalStatus(batch.status) : false;
   const notice = batch && now !== null ? milkNotice({ type, batch, now: new Date(now), timeZone }) : null;
+  const effective = events.filter((e): e is TraceEvent & { id: string } => Boolean(e.id)).map((e): EffectiveEvent => ({
+    id: e.id, kind: e.kind, at: e.at, note: e.note ?? null, voided_at: null, editedFrom: e.editedFrom ?? [],
+  }));
+  const batchEdits = corrections.filter((c) => c.target_event_id === null);
+  const timeText = (iso: string) => new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit", month: "short", day: "numeric" }).format(new Date(iso));
+
+  const stepExtra = (index: number): ReactNode => {
+    const event = events[index];
+    const eventId = event?.id;
+    if (!event || !eventId) return null;
+    const isFromFeed = event.note === "feed";
+    return (
+      <span className="ml-2 inline-flex flex-wrap items-center gap-1 align-middle">
+        {event.editedFrom && event.editedFrom.length > 0 && (
+          <button type="button" aria-expanded={openWas === eventId} onClick={() => setOpenWas(openWas === eventId ? null : eventId)}
+            className="inline-flex min-h-8 items-center rounded-full bg-lav px-2.5 text-[11px] font-extrabold text-[#5b3fa6]">
+            Edited{openWas === eventId ? `: was ${timeText(event.editedFrom[0])}` : ""}
+          </button>
+        )}
+        {event.kind !== "pumped" && !isFromFeed && (
+          <button type="button" onClick={() => setEditing({ stepId: eventId })} className="inline-flex min-h-8 items-center rounded-full border border-edge px-2.5 text-[11px] font-bold text-muted">
+            Edit time
+          </button>
+        )}
+        {isFromFeed && <span className="sr-only">{FEED_STEP_MESSAGE}</span>}
+      </span>
+    );
+  };
 
   return (
     <Sheet title="Milk trace" onClose={onClose}>
       <p className="flex flex-wrap items-center gap-2 text-sm font-extrabold">
         {title}
-        {batch && (
-          <span className="rounded-full bg-lav px-2.5 py-0.5 text-xs font-extrabold text-[#5b3fa6]">{milkStatusLabel(batch.status)}</span>
-        )}
+        {batch && <span className="rounded-full bg-lav px-2.5 py-0.5 text-xs font-extrabold text-[#5b3fa6]">{milkStatusLabel(batch.status)}</span>}
+        {details.amount !== null && <span className="text-[13px] font-semibold text-muted">{details.amount} {details.unit}</span>}
       </p>
+      {details.note && <p className="break-words text-[13px] font-semibold text-muted">{details.note}</p>}
       {notice && <MilkNoticeBox notice={notice} />}
       {!batch && <p className="text-[13px] font-bold text-berry-ink">This milk&apos;s history couldn&apos;t be read.</p>}
       {batch && now !== null && (
-        <MilkHistory type={type} steps={batch.steps} feedKeys={feedStepKeys(events)} now={new Date(now)} timeZone={timeZone} />
+        <MilkHistory type={type} steps={batch.steps} feedKeys={feedStepKeys(events)} now={new Date(now)} timeZone={timeZone} renderExtra={stepExtra} />
       )}
       {batch && (
         <p className="text-xs font-semibold text-muted">
-          {isClosed ? "This milk is closed, so the trace is read-only." : "Use the Milk watch card to add steps."}
-          {batch.steps.length > 1 && (isClosed ? " Undoing the last step reopens it." : "")}
+          {isClosed ? "This milk is closed. You can still edit its details and times; only Undo reopens it." : "Use the Milk watch card to add steps."}
         </p>
       )}
-      {batch && batch.steps.length > 1 && <MilkUndoButton id={id} />}
+      <div className="flex flex-wrap items-start gap-2">
+        {canEditMilk({ isMember: true }) && batch && (
+          <button type="button" onClick={() => setEditing("batch")} className={`${ghostBtn} gap-1.5`}><Icon name="edit" size={16} />Edit</button>
+        )}
+        {batch && batch.steps.length > 1 && <MilkUndoButton id={id} />}
+      </div>
+      {batchEdits.length > 0 && (
+        <details className="text-[13px] font-semibold">
+          <summary className="inline-flex min-h-11 cursor-pointer list-none items-center text-[13px] font-bold text-muted underline">Edits ({batchEdits.length})</summary>
+          <ul className="space-y-1 pb-1">
+            {batchEdits.map((c, i) => (
+              <li key={c.seq ?? i}>{describeCorrection(c).join(" · ")}{c.created_at ? <span className="text-muted"> · {timeText(c.created_at)}</span> : null}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {/* A refusal (feed notes still use this milk) shows here and deletes nothing. */}
       <InlineDelete busy="delete" action={deleteQuickLog} data={{ id }} onDeleted={onClose}
         question={batch && batch.steps.length > 1 ? DELETE_MILK_QUESTION : DELETE_NOTE_QUESTION} />
+
+      {editing === "batch" && (
+        <MilkEditDialog milkId={id} type={type} details={details} events={effective} timeZone={timeZone} utcOffset={utcOffset} onClose={() => setEditing(null)} />
+      )}
+      {editing && editing !== "batch" && (
+        <MilkStepEdit milkId={id} type={type} events={effective} eventId={editing.stepId} timeZone={timeZone} utcOffset={utcOffset} onClose={() => setEditing(null)} />
+      )}
     </Sheet>
   );
 }

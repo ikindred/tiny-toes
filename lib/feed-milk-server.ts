@@ -4,6 +4,7 @@ import { TZ, TZ_OFFSET, fmtLogTime } from "@/lib/baby";
 import { cacheColumns, isMilkEventKind, milkStatusLabel, type LifecycleEvent } from "@/lib/milk-lifecycle";
 import { milkTypeLabel, type MilkType } from "@/lib/milk";
 import { nounFor, normalizeStepTime, validateStepTime } from "@/lib/milk-step-time";
+import { effectiveEvents, type Correction, type StoredEvent } from "@/lib/milk-edit";
 import {
   LATER_EVENTS_MESSAGE, cacheWithoutLast, milkInUseMessage, canUnlinkFeedMilk, eligibleBatches, feedMilkSummary, planFeedMilk,
   planNewMilkWithFeed, type FeedMilkChange, type FeedMilkOption,
@@ -28,21 +29,25 @@ const rpcMessage = (error: { message: string }) => {
   return code ? RPC_MESSAGES[code] : "Couldn't save the milk for this feed. Please try again.";
 };
 
-/** A batch's type and its live (non-voided) events in order, each with its id. */
-export async function loadMilkHistory(supabase: Supabase, milkId: string): Promise<{ type: MilkType; events: HistoryEvent[] }> {
-  const [batch, rows] = await Promise.all([
+/**
+ * A batch's type and its live (non-voided) events in order, each with its id and its corrected time (corrections laid over
+ * the original events), plus how many corrections exist (an edit refuses if someone else edited meanwhile).
+ */
+export async function loadMilkHistory(supabase: Supabase, milkId: string): Promise<{ type: MilkType; events: HistoryEvent[]; correctionCount: number }> {
+  const [batch, rows, corrections] = await Promise.all([
     supabase.from("quick_logs").select("milk_type").eq("id", milkId).eq("kind", "milk").maybeSingle(),
-    supabase.from("milk_events").select("id,kind,at").eq("milk_id", milkId).is("voided_at", null)
-      .order("at", { ascending: true }).order("seq", { ascending: true }),
+    supabase.from("milk_events").select("id,kind,at,seq,voided_at").eq("milk_id", milkId).is("voided_at", null)
+      .order("seq", { ascending: true }),
+    supabase.from("milk_corrections").select("target_event_id,changes,seq").eq("milk_id", milkId).order("seq", { ascending: true }),
   ]);
-  fail(batch.error); fail(rows.error);
+  fail(batch.error); fail(rows.error); fail(corrections.error);
   const type = batch.data?.milk_type;
   if (type !== "breast" && type !== "formula") throw new Error("This milk note no longer exists.");
-  const events = (rows.data ?? []).map((row) => {
+  const events = effectiveEvents((rows.data ?? []) as StoredEvent[], (corrections.data ?? []) as Correction[]).map((row) => {
     if (!isMilkEventKind(row.kind)) throw new Error("This milk note has an unknown step.");
-    return { id: row.id as string, kind: row.kind, at: new Date(row.at as string) };
+    return { id: row.id, kind: row.kind, at: new Date(row.at) };
   });
-  return { type: type as MilkType, events };
+  return { type: type as MilkType, events, correctionCount: corrections.data?.length ?? 0 };
 }
 
 interface FeedLink { batchId: string | null; eventId: string | null; loggedAt: Date }
@@ -168,18 +173,16 @@ const OPEN_BATCH_LIMIT = 50;
 /** The usable batches for a feed at `feedAt`, formatted for the list. */
 export async function listFeedMilkOptions(supabase: Supabase, babyId: string, feedAt: Date): Promise<FeedMilkOption[]> {
   const { data, error } = await supabase.from("quick_logs")
-    .select("id,milk_type,milk_events!milk_id(id,kind,at,voided_at,seq)")
+    .select("id,milk_type,milk_events!milk_id(id,kind,at,voided_at,seq), milk_corrections!milk_id(target_event_id,changes,seq)")
     .eq("baby_id", babyId).eq("kind", "milk").is("milk_closed_at", null)
     .order("discard_by", { ascending: true }).limit(OPEN_BATCH_LIMIT);
   fail(error);
   const batches = (data ?? []).flatMap((row) => {
     const type = row.milk_type;
     if (type !== "breast" && type !== "formula") return [];
-    const events = (row.milk_events ?? [])
-      .filter((e: { voided_at: string | null }) => !e.voided_at)
-      .sort((a: { at: string; seq: number }, b: { at: string; seq: number }) => a.at.localeCompare(b.at) || a.seq - b.seq)
-      .filter((e: { kind: string }) => isMilkEventKind(e.kind))
-      .map((e: { kind: string; at: string }) => ({ kind: e.kind as LifecycleEvent["kind"], at: new Date(e.at) }));
+    const events = effectiveEvents((row.milk_events ?? []) as StoredEvent[], (row.milk_corrections ?? []) as Correction[])
+      .filter((e) => isMilkEventKind(e.kind))
+      .map((e) => ({ kind: e.kind as LifecycleEvent["kind"], at: new Date(e.at) }));
     return [{ id: row.id as string, type: type as MilkType, events }];
   });
   return eligibleBatches(batches, feedAt, TZ_OFFSET).map(({ id, type, batch }) => ({

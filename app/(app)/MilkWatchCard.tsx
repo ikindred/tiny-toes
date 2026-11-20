@@ -9,9 +9,10 @@ import { Icon } from "@/components/icons";
 import { MILK_GUIDANCE_NOTE, clockLabel, type MilkLog } from "@/lib/milk";
 import { recentlyClosedCutoff } from "@/lib/milk-lifecycle";
 import { milkWatchView } from "@/lib/milk-rows";
+import { MILK_TRACE_SELECT, effectiveEvents, type Correction } from "@/lib/milk-edit";
 import { quickHref } from "@/lib/quick-days";
 
-type MilkLogWithEvents = MilkLog & { milk_events: { kind: string; at: string; note: string | null; voided_at: string | null }[] | null };
+type MilkLogWithEvents = MilkLog & { milk_events: { id?: string; kind: string; at: string; note: string | null; voided_at: string | null; seq?: number }[] | null; milk_corrections?: Correction[] | null };
 
 /** Every batch in every status, newest first, each opening its trace: the Quick notes list filtered to milk. */
 const SeeAllMilk = () => (
@@ -33,7 +34,7 @@ export default async function MilkWatchCard({ supabase, baby }: {
 }) {
   const now = new Date();
   // One query: open batches and those closed within 24 hours, each with its event trace embedded.
-  const result = await supabase.from("quick_logs").select("*, milk_events!milk_id(kind,at,note,voided_at,seq)")
+  const result = await supabase.from("quick_logs").select(`*, ${MILK_TRACE_SELECT}`)
     .eq("baby_id", baby.id).eq("kind", "milk")
     .or(`milk_closed_at.is.null,milk_closed_at.gt.${recentlyClosedCutoff(now).toISOString()}`)
     .order("discard_by", { ascending: true })
@@ -61,7 +62,7 @@ export default async function MilkWatchCard({ supabase, baby }: {
       <MilkWatchItem
         id={l.id}
         type={l.milk_type}
-        events={(l.milk_events ?? []).filter((e) => !e.voided_at).map((e) => ({ kind: e.kind, at: e.at, fromFeed: e.note === "feed" }))}
+        events={effectiveEvents((l.milk_events ?? []).map((e) => ({ ...e, id: e.id ?? "" })), l.milk_corrections ?? []).map((e) => ({ kind: e.kind, at: e.at, fromFeed: e.note === "feed" }))}
         discardBy={l.discard_by}
         useByLabel={shortDate(l.discard_by)}
         timeZone={TZ}

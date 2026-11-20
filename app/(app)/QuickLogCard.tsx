@@ -1,6 +1,7 @@
 import type { createClient } from "@/lib/supabase/server";
 import { TZ, TZ_OFFSET, signUrls, startOfTodayIso, type Baby } from "@/lib/baby";
 import { isShownOnToday, type MilkRowFields } from "@/lib/milk-rows";
+import { MILK_TRACE_SELECT, withEffectiveTrace } from "@/lib/milk-edit";
 import { Card } from "@/components/ui";
 import LogNow from "@/components/LogNow";
 import QuickLogRow from "./QuickLogRow";
@@ -12,14 +13,14 @@ export default async function QuickLogCard({ supabase, baby }: {
   supabase: Awaited<ReturnType<typeof createClient>>; baby: Baby;
 }) {
   const [todayRes, logNow] = await Promise.all([
-    supabase.from("quick_logs").select("*, milk_events!milk_id(kind,at,note,voided_at,seq)").eq("baby_id", baby.id)
+    supabase.from("quick_logs").select(`*, ${MILK_TRACE_SELECT}`).eq("baby_id", baby.id)
       .gte("logged_at", startOfTodayIso()).order("logged_at", { ascending: false })
       .order("at", { referencedTable: "milk_events", ascending: true }).order("seq", { referencedTable: "milk_events", ascending: true }),
     fetchLogNow(supabase, baby.id),
   ]);
   // Today hides milk that is finished, discarded or expired (Quick notes still lists every batch).
   const now = new Date();
-  const logs = ((todayRes.data ?? []) as QuickLogRecord[]).filter((l) => isShownOnToday(l as unknown as MilkRowFields, now, TZ_OFFSET));
+  const logs = withEffectiveTrace((todayRes.data ?? []) as unknown as QuickLogRecord[]).filter((l) => isShownOnToday(l as unknown as MilkRowFields, now, TZ_OFFSET));
   const urls = await signUrls(supabase, logs.flatMap((l) => l.photo_paths));
 
   return (

@@ -1,5 +1,6 @@
 import type { IconName } from "@/components/icons";
 import type { TraceEvent } from "@/lib/milk-rows";
+import type { Correction } from "@/lib/milk-edit";
 import { DIAPER_CHANGE_KIND } from "@/lib/diaper";
 
 export interface QuickKindMeta { kind: string; label: string; icon: IconName; tone: string }
@@ -35,4 +36,8 @@ export interface QuickLogRecord {
   milk_link_summary?: string | null;
   /** Milk rows only: the batch's trace, embedded by the page query */
   milk_events?: TraceEvent[] | null;
+  /** Milk rows only: batch-level corrections (type, amount, unit, note) and step time corrections */
+  milk_corrections?: Correction[] | null;
+  milk_amount?: number | null;
+  milk_unit?: string | null;
 }

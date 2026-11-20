@@ -6,6 +6,7 @@ import {
   type MilkBatchEvents, type Range,
 } from "@/lib/analytics";
 import { fetchAllPages } from "@/lib/paginate";
+import { effectiveEvents, type Correction, type StoredEvent } from "@/lib/milk-edit";
 import EmptyNote from "@/components/EmptyNote";
 import { NO_DATA_MESSAGE, feedingVisibility, overviewVisibility, sleepVisibility } from "@/lib/analytics-view";
 import { FetchProblem, MetricCard, Stat, StatGrid, TruncatedNote, shortDay } from "./parts";
@@ -59,7 +60,7 @@ export async function FeedingTab({ range }: { range: Range }) {
     fetchAllPages((from, to) => supabase.from("quick_logs").select("kind,logged_at,milk_batch_id").eq("baby_id", baby.id).eq("kind", "feed")
       .gte("logged_at", iso(range.start)).lt("logged_at", iso(range.end))
       .order("logged_at", { ascending: false }).order("id", { ascending: false }).range(from, to)),
-    fetchAllPages((from, to) => supabase.from("milk_events").select("milk_id,batch:quick_logs!milk_id(milk_events!milk_id(kind,at,voided_at))")
+    fetchAllPages((from, to) => supabase.from("milk_events").select("milk_id,batch:quick_logs!milk_id(milk_events!milk_id(id,kind,at,voided_at,seq), milk_corrections!milk_id(target_event_id,changes,seq))")
       .eq("baby_id", baby.id).is("voided_at", null).gte("at", iso(range.start)).lt("at", iso(range.end))
       .order("at", { ascending: false }).order("seq", { ascending: false }).range(from, to)),
   ]);
@@ -67,9 +68,10 @@ export async function FeedingTab({ range }: { range: Range }) {
 
   const batches = new Map<string, MilkBatchEvents>();
   for (const row of events.rows) {
-    const batch = row.batch as unknown as { milk_events: { kind: string; at: string; voided_at: string | null }[] } | null;
+    const batch = row.batch as unknown as { milk_events: StoredEvent[]; milk_corrections: Correction[] } | null;
     if (!batch || batches.has(row.milk_id)) continue;
-    batches.set(row.milk_id, { id: row.milk_id, events: batch.milk_events.filter((e) => !e.voided_at) });
+    // Corrected times, so a pumped time or step that was edited counts on the day it really happened.
+    batches.set(row.milk_id, { id: row.milk_id, events: effectiveEvents(batch.milk_events, batch.milk_corrections ?? []) });
   }
 
   const f = feedingStats(feeds.rows, range, ZONE);

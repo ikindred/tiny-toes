@@ -3,6 +3,7 @@ import { TZ, TZ_OFFSET, requireBaby, signUrls, todayStr } from "@/lib/baby";
 import { dateInZone } from "@/lib/age";
 import { DAYS_PER_PAGE, MAX_PAGES, parsePages, quickHref, startOfDayIso, windowStartYmd, type QuickFilter } from "@/lib/quick-days";
 import { parseInitialFilter } from "@/lib/quick-filter";
+import { MILK_TRACE_SELECT, withEffectiveTrace } from "@/lib/milk-edit";
 import { Card } from "@/components/ui";
 import QuickHistoryView, { type HistoryRow } from "@/components/QuickHistoryView";
 import { CardSkeleton } from "@/components/Skeletons";
@@ -58,7 +59,7 @@ async function QuickHistory({ pages, initialFilter }: { pages: number; initialFi
   const today = todayStr();
   const windowStartIso = startOfDayIso(windowStartYmd(today, pages), TZ_OFFSET);
   const [historyRes, olderRes, sleepRes, olderSleepRes] = await Promise.all([
-    supabase.from("quick_logs").select("*, milk_events!milk_id(kind,at,note,voided_at,seq)").eq("baby_id", baby.id)
+    supabase.from("quick_logs").select(`*, ${MILK_TRACE_SELECT}`).eq("baby_id", baby.id)
       .gte("logged_at", windowStartIso).order("logged_at", { ascending: false })
       .order("at", { referencedTable: "milk_events", ascending: true }).order("seq", { referencedTable: "milk_events", ascending: true }),
     supabase.from("quick_logs").select("id").eq("baby_id", baby.id).lt("logged_at", windowStartIso).limit(1),
@@ -70,7 +71,7 @@ async function QuickHistory({ pages, initialFilter }: { pages: number; initialFi
   const sleepItems: SleepHistoryItem[] = (sleepRes.data ?? []).map((s) => ({
     id: s.id, kind: "sleep", logged_at: s.started_at, started_at: s.started_at, ended_at: s.ended_at, note: s.note,
   }));
-  const logs = (historyRes.data ?? []) as QuickLogRecord[];
+  const logs = withEffectiveTrace((historyRes.data ?? []) as unknown as QuickLogRecord[]);
   const urls = await signUrls(supabase, logs.flatMap((l) => l.photo_paths));
   const merged = [...logs, ...sleepItems].sort((a, b) => new Date(b.logged_at).getTime() - new Date(a.logged_at).getTime());
   const days = [...new Set(merged.map((l) => dateInZone(new Date(l.logged_at), TZ)))];

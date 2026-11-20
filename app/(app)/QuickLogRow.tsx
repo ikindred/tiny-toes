@@ -50,6 +50,7 @@ export default function QuickLogRow({ log, urls, babyId, returnTo }: {
                   {milkStatusLabel(milk.milk_status as MilkBatchStatus)}
                 </span>
               )}
+              {log.milk_amount != null && <span>· {log.milk_amount} {log.milk_unit}</span>}
               {statusLine && <span>· {statusLine}</span>}
             </span>
           )}
@@ -79,7 +80,8 @@ export default function QuickLogRow({ log, urls, babyId, returnTo }: {
   return (
     <li>
       {milk ? (
-        <MilkTrace id={log.id} type={milk.milk_type} events={log.milk_events ?? []} timeZone={TZ} utcOffset={TZ_OFFSET}
+        <MilkTrace id={log.id} type={milk.milk_type} events={log.milk_events ?? []} corrections={log.milk_corrections ?? []}
+          details={{ amount: log.milk_amount ?? null, unit: log.milk_unit ?? null, note: log.note, loggedAt: log.logged_at }} timeZone={TZ} utcOffset={TZ_OFFSET}
           ariaLabel={ariaLabel} className={triggerCls}>{content}</MilkTrace>
       ) : (
         <LogEditTrigger target={target} babyId={babyId} timeZone={TZ} ariaLabel={ariaLabel} className={triggerCls}>{content}</LogEditTrigger>
