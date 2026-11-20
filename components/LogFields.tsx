@@ -12,8 +12,12 @@ const CHIP = "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-f
  * The time of a log. A compact "Now" chip (or the saved time when editing) that expands to a picker. The hidden input
  * carries the value for the milk picker; the dialog decides what is sent, so an untouched "Now" is left to the server.
  */
-export function TimeField({ label, value, isEdit, onChange, timeZone }: {
+export function TimeField({ label, value, isEdit, onChange, timeZone, min, error }: {
   label: string; value: string; isEdit: boolean; onChange: (next: string) => void; timeZone: string;
+  /** The earliest allowed time (local datetime-local value), e.g. the milk batch's last step */
+  min?: string;
+  /** An inline message under the picker (out of range); the field is marked invalid while it shows */
+  error?: string | null;
 }) {
   const [isOpen, setIsOpen] = useState(false);
 
@@ -34,9 +38,10 @@ export function TimeField({ label, value, isEdit, onChange, timeZone }: {
         </button>
       </div>
       {isOpen && (
-        <input type="datetime-local" aria-label={label} required value={value} max={toLocalInputValue(new Date(), timeZone)}
-          onChange={(e) => onPick(e.target.value)} className={inputCls} />
+        <input type="datetime-local" aria-label={label} required value={value} min={min} max={toLocalInputValue(new Date(), timeZone)}
+          aria-invalid={Boolean(error)} onChange={(e) => onPick(e.target.value)} className={inputCls} />
       )}
+      {error && <p role="alert" className="text-xs font-bold text-alert">{error}</p>}
     </div>
   );
 }

@@ -2,20 +2,23 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { ActionResult } from "@/lib/action-result";
 import { FormPendingContext, useGuardedAction } from "./pending";
+import type { BusyKey } from "@/lib/busy-messages";
 
 /**
  * A form for server actions that return { ok } | { error }. It submits through useGuardedAction, so the whole
  * screen locks while it runs, a failure is shown under the fields with every value kept, and a double submit
  * is ignored. On success the form is remounted so fields and photo pickers start fresh.
  */
-export default function GuardedForm({ action, children, className, resetOnSuccess = true, onSuccess }: {
+export default function GuardedForm({ action, busy, children, className, resetOnSuccess = true, onSuccess }: {
   action: (formData: FormData) => Promise<ActionResult | void>;
+  /** The message the overlay shows while the action runs (a key, never free text), or null for no overlay (sign in and sign up). */
+  busy: BusyKey | null;
   children: ReactNode;
   className?: string;
   resetOnSuccess?: boolean;
   onSuccess?: () => void;
 }) {
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction(busy);
   const [formKey, setFormKey] = useState(0);
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {

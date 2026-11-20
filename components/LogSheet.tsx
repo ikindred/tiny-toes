@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { btnCls, ghostBtn } from "./ui";
 import Spinner from "./Spinner";
+import { busyMessage } from "@/lib/busy-messages";
 
 const SWIPE_CLOSE_PX = 90;
 /** Share of the visible height the sheet may use, so the keyboard never leaves it taller than what is on screen. */
@@ -84,7 +85,7 @@ export default function LogSheet({ title, icon, onClose, onSubmit, isSaving, err
         <div className="flex-none space-y-2 border-t-2 border-edge bg-white px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
           {error && <p role="alert" className="text-sm font-bold text-alert">{error}</p>}
           <button type="submit" disabled={isSaving} className={`${btnCls} flex w-full items-center justify-center gap-2`}>
-            {isSaving && <Spinner size={18} />}{isSaving ? "Saving…" : saveLabel}
+            {isSaving && <Spinner size={18} />}{isSaving ? busyMessage("save") : saveLabel}
           </button>
           <button type="button" onClick={cancel} disabled={isSaving} className={`${ghostBtn} w-full justify-center disabled:opacity-50`}>Cancel</button>
           {footerExtra && <div className="pt-1">{footerExtra}</div>}

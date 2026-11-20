@@ -35,9 +35,9 @@ export default function PendingInviteRow({ id, email, relationship, sentLabel, d
       </div>
       {sent && <CopyLinkPanel url={sent.url} message={sent.message} isEmailSent={sent.emailSent} />}
       <div className="flex flex-wrap items-center gap-2">
-        <GuardedForm action={resend} resetOnSuccess={false}>
+        <GuardedForm action={resend} busy="sendInvite" resetOnSuccess={false}>
           <input type="hidden" name="id" value={id} />
-          <SubmitButton pendingLabel="Resending…" className={ghostBtn}>Resend</SubmitButton>
+          <SubmitButton busy="sendInvite" className={ghostBtn}>Resend</SubmitButton>
         </GuardedForm>
         <ConfirmActionButton action={revokeInvite} data={{ id }} className={ghostBtn} confirmLabel="Cancel invite"
           title="Cancel this invitation?"

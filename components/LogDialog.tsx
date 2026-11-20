@@ -9,13 +9,15 @@ import MilkHelpSheet from "./MilkHelpSheet";
 import InlineDelete from "./InlineDelete";
 import { Icon, type IconName } from "./icons";
 import { useGuardedAction } from "./pending";
-import { clockLabel, type MilkLocation, type MilkType } from "@/lib/milk";
+import { useNow } from "./useNow";
+import { usePhotoSession } from "./usePhotoSession";
+import { clockLabel, toLocalInputValue, type MilkLocation, type MilkType } from "@/lib/milk";
+import { localRangeError, type LocalMin } from "@/lib/milk-step-time";
 import { isDiaperTaggable } from "@/lib/diaper";
 import {
-  buildCreateFields, buildEditFields, buildSleepFields, createSubmitGuard, createUploadSession, editStateOf, notePlaceholder,
+  buildCreateFields, buildEditFields, buildSleepFields, createSubmitGuard, editStateOf, notePlaceholder,
   type DialogKind, type EditKind, type LogFormState,
 } from "@/lib/quick-log-form";
-import { removePhotos, uploadPhoto } from "@/lib/upload-photo";
 import { DELETE_NOTE_QUESTION } from "@/lib/delete-flow";
 import { addMilkLog, deleteQuickLog, updateQuickLog } from "@/app/(app)/actions";
 import { createFeed, createPee, createPoop } from "@/app/(app)/logActions";
@@ -60,11 +62,21 @@ export default function LogDialog(props: LogDialogProps) {
   const [milkType, setMilkType] = useState<MilkType>("breast");
   const [milkLocation, setMilkLocation] = useState<MilkLocation>("room");
   const [guard] = useState(createSubmitGuard);
-  const [session] = useState(() => createUploadSession((file) => uploadPhoto(babyId, file), removePhotos));
-  const { run, isPending: isSaving, error } = useGuardedAction();
+  const { session, uploadAll } = usePhotoSession(babyId);
+  const { run, isPending: isSaving, error } = useGuardedAction("save");
   const [removed, setRemoved] = useState<string[]>([]);
+  // The earliest time a milk feed may have (the chosen batch's last step), reported by the Milk used row.
+  const [milkMin, setMilkMin] = useState<LocalMin | null>(null);
+  const [submitProblem, setSubmitProblem] = useState("");
+  const now = useNow();
+  const nowLocal = now === null ? "" : toLocalInputValue(new Date(now), timeZone);
 
   const patch = (next: Partial<LogFormState>) => setForm((current) => ({ ...current, ...next }));
+  // Milk times are in order and never in the future: a pumped or feed time not after the batch's last step, not later than now.
+  const checksTime = kind === "feed" || kind === "milk";
+  const range = (maxLocal: string) => localRangeError(form.loggedAt, { min: kind === "feed" ? milkMin : null, maxLocal });
+  const timeError = checksTime && (form.isTimeEdited || isEdit) && nowLocal ? range(nowLocal) : null;
+  const shownTimeError = timeError ?? (submitProblem || null);
   const isSleep = kind === "sleep";
   const meta = TITLES[kind] ?? { title: "Log", icon: "heart" as IconName };
   const title = isSleep ? (openSleep ? "Wake up" : "Start sleep") : isEdit ? `Edit ${meta.title.toLowerCase()}` : meta.title;
@@ -76,12 +88,17 @@ export default function LogDialog(props: LogDialogProps) {
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // Recheck with the clock as it is now (the minute may have moved since the last render).
+    if (checksTime && (form.isTimeEdited || isEdit)) {
+      const problem = range(toLocalInputValue(new Date(), timeZone));
+      if (problem) { setSubmitProblem(problem); return; }
+    }
     if (!guard.tryStart()) return;
     const formElement = e.currentTarget;
     try {
       const isOk = await run(async () => {
         const fields = new FormData(formElement); // the milk choice and milk type come from the form itself
-        const photoPaths = isSleep ? [] : await session.uploadAll(files);
+        const photoPaths = isSleep ? [] : await uploadAll(files);
         const core = props.mode === "edit"
           ? buildEditFields(props.target.id, form, { added: photoPaths, removed }, props.target.returnTo)
           : isSleep ? buildSleepFields(openSleep?.id ?? null, form.loggedAt, form.isTimeEdited) : buildCreateFields(form, photoPaths);
@@ -110,17 +127,19 @@ export default function LogDialog(props: LogDialogProps) {
       onSubmit={onSubmit} isSaving={isSaving} error={error}
       headerAction={kind === "milk" && !isEdit ? <MilkHelpSheet /> : undefined}
       footerExtra={props.mode === "edit" ? (
-        <InlineDelete action={deleteQuickLog} data={{ id: props.target.id }} question={DELETE_NOTE_QUESTION} onDeleted={onClose} />
+        <InlineDelete busy="delete" action={deleteQuickLog} data={{ id: props.target.id }} question={DELETE_NOTE_QUESTION} onDeleted={onClose} />
       ) : undefined}>
       {kind === "milk" && !isEdit && (
         <MilkFields type={milkType} location={milkLocation} onTypeChange={onMilkTypeChange} onLocationChange={setMilkLocation} />
       )}
       <TimeField label={timeLabel} value={form.loggedAt} isEdit={isEdit} timeZone={timeZone}
-        onChange={(next) => patch({ loggedAt: next, isTimeEdited: true })} />
+        onChange={(next) => { setSubmitProblem(""); patch({ loggedAt: next, isTimeEdited: true }); }}
+        min={kind === "feed" ? milkMin?.local : undefined} error={shownTimeError} />
       {!isSleep && <NoteField value={form.note} onChange={(note) => patch({ note })} placeholder={notePlaceholder(kind)} />}
       {isDiaperTaggable(kind) && <DiaperChangedChip isOn={form.isDiaperChanged} onToggle={() => patch({ isDiaperChanged: !form.isDiaperChanged })} />}
       {kind === "feed" && (
-        <FeedMilkPicker linkedSummary={props.mode === "edit" ? props.target.milk_link_summary ?? null : null} timeZone={timeZone} />
+        <FeedMilkPicker linkedSummary={props.mode === "edit" ? props.target.milk_link_summary ?? null : null} timeZone={timeZone}
+          feedTime={form.loggedAt} onMinChange={setMilkMin} />
       )}
       {!isSleep && props.mode === "edit" && (
         <ExistingPhotos photos={props.target.photos} name="removed_unused" onChange={setRemoved} />

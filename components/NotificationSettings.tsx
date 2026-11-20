@@ -35,7 +35,7 @@ export default function NotificationSettings({ initial, email }: { initial: Noti
 
   return (
     <div className="space-y-4">
-      <GuardedForm action={saveNotificationPrefs} resetOnSuccess={false} onSuccess={() => setIsSaved(true)} className="space-y-3.5">
+      <GuardedForm action={saveNotificationPrefs} busy="save" resetOnSuccess={false} onSuccess={() => setIsSaved(true)} className="space-y-3.5">
         {isEnabled && <input type="hidden" name="email_enabled" value="on" />}
         <input type="hidden" name="lead_preset" value={leadPresetId} />
         <input type="hidden" name="missed_delay" value={delay} />
@@ -73,7 +73,7 @@ export default function NotificationSettings({ initial, email }: { initial: Noti
           <p className="text-xs font-semibold text-muted">
             Invitation and sign-in emails always send, even when notifications are off.
           </p>
-          <SubmitButton pendingLabel="Saving…">Save settings</SubmitButton>
+          <SubmitButton busy="save">Save settings</SubmitButton>
           {isSaved && <p role="status" className="text-sm font-bold text-teal">Settings saved.</p>}
         </Card>
       </GuardedForm>
@@ -122,7 +122,7 @@ function SelectRow({ label, value, onChange, isDisabled, children }: {
 }
 
 function TestEmail({ email }: { email: string }) {
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("sendTestEmail");
   const [notice, setNotice] = useState("");
 
   async function onClick() {

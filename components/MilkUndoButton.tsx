@@ -6,7 +6,7 @@ import { undoMilkEvent } from "@/app/(app)/actions";
 
 /** "Undo last step": removes the batch's latest step (never the first). On a closed batch this reopens it. */
 export default function MilkUndoButton({ id }: { id: string }) {
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("save");
   async function undo() {
     const formData = new FormData();
     formData.set("id", id);

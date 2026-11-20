@@ -44,9 +44,9 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
         <div className="flex flex-wrap items-center gap-2">
           <Link href={`/diary/${entry.id}/edit`} className={`${ghostBtn} gap-1.5`}><Icon name="edit" size={16} />Edit</Link>
           {entry.kind === "concern" && (
-            <GuardedForm action={toggleResolved}>
+            <GuardedForm action={toggleResolved} busy="save">
               <input type="hidden" name="id" value={entry.id} /><input type="hidden" name="resolved" value={String(entry.resolved)} />
-              <SubmitButton className={ghostBtn}>{entry.resolved ? "Reopen" : "Mark resolved"}</SubmitButton>
+              <SubmitButton busy="save" className={ghostBtn}>{entry.resolved ? "Reopen" : "Mark resolved"}</SubmitButton>
             </GuardedForm>
           )}
         </div>

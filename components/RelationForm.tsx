@@ -17,13 +17,13 @@ export default function RelationForm({ babyName, existing }: {
   const [relationship, setRelationship] = useState(defaults.relationship);
   const [label, setLabel] = useState(defaults.label);
   return (
-    <GuardedForm action={saveMyRelation} resetOnSuccess={false} className="space-y-4">
+    <GuardedForm action={saveMyRelation} busy="save" resetOnSuccess={false} className="space-y-4">
       <RelationshipPicker legend={`What's your relation to ${babyName}?`} value={relationship} label={label}
         onChange={(next) => { setRelationship(next.relationship); setLabel(next.label); }} />
       <Field label="Your name (shown on entries)">
         <input name="display_name" value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} className={inputCls} placeholder="Mama / Papa" />
       </Field>
-      <SubmitButton pendingLabel="Saving…">Continue</SubmitButton>
+      <SubmitButton busy="save">Continue</SubmitButton>
     </GuardedForm>
   );
 }

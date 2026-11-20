@@ -67,13 +67,13 @@ async function TodayDetails() {
                       {done ? "given" : overdue ? "overdue" : isNext ? "next up" : ""}
                     </p>
                   </div>
-                  <GuardedForm action={logDose}>
+                  <GuardedForm action={logDose} busy="save">
                     <input type="hidden" name="medication_id" value={m.id} />
                     <input type="hidden" name="date" value={today} />
                     <input type="hidden" name="time" value={t} />
                     <input type="hidden" name="undo" value={String(done)} />
-                    {done ? <SubmitButton className={ghostBtn}>Undo</SubmitButton> : (
-                      <SubmitButton className="flex min-h-11 items-center gap-1.5 rounded-full bg-teal pl-3 pr-4 text-[13px] font-extrabold text-white shadow-[0_3px_0_#1e5443] active:translate-y-px active:shadow-none">
+                    {done ? <SubmitButton busy="save" className={ghostBtn}>Undo</SubmitButton> : (
+                      <SubmitButton busy="save" className="flex min-h-11 items-center gap-1.5 rounded-full bg-teal pl-3 pr-4 text-[13px] font-extrabold text-white shadow-[0_3px_0_#1e5443] active:translate-y-px active:shadow-none">
                         <Icon name="check" size={18} strokeWidth={3} />Given
                       </SubmitButton>
                     )}

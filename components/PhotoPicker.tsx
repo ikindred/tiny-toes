@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/client";
 import { uploadPhoto } from "@/lib/upload-photo";
 import { Icon } from "./icons";
 import { useBeginPending, useUploadTracker } from "./pending";
+import { busyMessage } from "@/lib/busy-messages";
 
 /** Uploads straight to Supabase Storage (compressed) and exposes paths via a hidden input. */
 export default function PhotoPicker({ babyId, name, label = "Add photos", accept = "image/*" }: {
@@ -44,7 +45,7 @@ export default function PhotoPicker({ babyId, name, label = "Add photos", accept
     setErr("");
     setPaths((p) => p.filter((x) => x !== path));
     if (!path.startsWith(`${babyId}/`)) return;
-    const release = begin();
+    const release = begin("delete");
     try {
       const { error } = await createClient().storage.from("baby-media").remove([path]);
       if (error) setErr(error.message || "Couldn't delete the file");
@@ -57,7 +58,7 @@ export default function PhotoPicker({ babyId, name, label = "Add photos", accept
     <div className="space-y-2">
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border-2 border-dashed border-[#f0a6ba] bg-blush px-4 text-sm font-bold text-berry-ink">
         <Icon name="photo" size={20} />
-        {busy ? "Uploading…" : label}
+        {busy ? busyMessage("upload") : label}
         <input type="file" multiple accept={accept} className="hidden" onChange={(e) => onFiles(e.target.files)} />
       </label>
       {paths.length > 0 && (

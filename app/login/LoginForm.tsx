@@ -26,7 +26,7 @@ export default function LoginForm({ initialMode, defaultEmail, next }: {
           Sign in or create an account to accept your invitation.
         </p>
       )}
-      <GuardedForm action={authenticate} resetOnSuccess={false} className="space-y-3 rounded-[26px] border-2 border-edge bg-white p-4 shadow-[0_4px_0_var(--color-lift)]">
+      <GuardedForm action={authenticate} busy={null} resetOnSuccess={false} className="space-y-3 rounded-[26px] border-2 border-edge bg-white p-4 shadow-[0_4px_0_var(--color-lift)]">
         <input type="hidden" name="mode" value={mode} />
         <input type="hidden" name="next" value={next} />
         <input name="email" type="email" required defaultValue={defaultEmail} placeholder="Email" aria-label="Email" className={inputCls} />
@@ -39,7 +39,7 @@ export default function LoginForm({ initialMode, defaultEmail, next }: {
             <Icon name={isPasswordShown ? "eyeOff" : "eye"} size={20} />
           </button>
         </div>
-        <SubmitButton className={btnCls + " w-full"} pendingLabel={mode === "signin" ? "Signing in…" : "Creating account…"}>{mode === "signin" ? "Sign in" : "Create account"}</SubmitButton>
+        <SubmitButton className={btnCls + " w-full"} busy={mode === "signin" ? "signIn" : "signUp"}>{mode === "signin" ? "Sign in" : "Create account"}</SubmitButton>
       </GuardedForm>
       <button onClick={() => setMode(mode === "signin" ? "signup" : "signin")} className="min-h-11 text-sm font-bold text-muted underline">
         {mode === "signin" ? "New here? Create an account" : "Have an account? Sign in"}

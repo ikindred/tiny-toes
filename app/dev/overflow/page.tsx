@@ -4,11 +4,13 @@ import BabyAvatar from "@/components/BabyAvatar";
 import LogNow from "@/components/LogNow";
 import MilkWatchItem from "@/components/MilkWatchItem";
 import MedicationScheduleFields from "@/components/MedicationScheduleFields";
-import { Card, Details, chipCls } from "@/components/ui";
+import { Card, Details } from "@/components/ui";
 import QuickLogRow from "../../(app)/QuickLogRow";
 import MedicationCard from "../../(app)/health/MedicationCard";
 import EntryGallery from "@/components/EntryGallery";
 import PhotoStack from "@/components/PhotoStack";
+import QuickHistoryView from "@/components/QuickHistoryView";
+import { todayStr } from "@/lib/baby";
 import GrowthView from "@/components/GrowthView";
 import { AddMeasurementButton } from "@/components/MeasurementSheet";
 import { AddAppointmentButton, AppointmentRowButton } from "@/components/AppointmentSheet";
@@ -17,7 +19,6 @@ import { MEDICATIONS, MILK_ITEMS, MILK_ROWS, QUICK_ROWS, LOG_NOW } from "./fixtu
 
 const TZ = "Asia/Manila";
 const OFFSET = "+08:00";
-const FILTERS = ["All", "Pee", "Poop", "Sleep", "Feed", "Milk"];
 
 /**
  * Development-only harness for scripts/check-overflow.mjs: the real shell and components with fixtures, no sign-in, so a
@@ -61,10 +62,12 @@ export default async function OverflowHarness({ searchParams }: { searchParams: 
         <>
           <div className="md:col-span-2"><Card title="Quick log" icon="quick" tone="blush"><LogNow babyId="baby" timeZone={TZ} data={LOG_NOW} /></Card></div>
           <div className="md:col-span-2">{milkWatch}</div>
-          <nav aria-label="Filter by type" className="flex gap-2 overflow-x-auto pb-2 pr-10 md:col-span-2">
-            {FILTERS.map((f) => <span key={f} className={`${chipCls(f === "All")} flex-none whitespace-nowrap`}>{f}</span>)}
-          </nav>
-          <div className="md:col-span-2"><Card title="Today" icon="quick" tone="sky">{rows}</Card></div>
+          <QuickHistoryView
+            rows={[...QUICK_ROWS, ...MILK_ROWS].map((log) => ({
+              id: log.id, kind: log.kind, logged_at: log.logged_at, diaper_changed: log.diaper_changed ?? null,
+              node: <QuickLogRow log={log} urls={{}} babyId="baby" returnTo="/" />,
+            }))}
+            sleepMinutesByDay={{}} today={todayStr()} timeZone={TZ} pages={1} daysShown={7} hasOlder hasError={false} initialFilter={null} />
         </>
       )}
       {view === "diary" && (() => {

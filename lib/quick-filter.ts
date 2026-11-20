@@ -23,3 +23,14 @@ const FILTER_NOUN: Record<QuickFilter, string> = { pee: "pee", poop: "poop", fee
 export function emptyMessage(filter: QuickFilter | null, pages: number): string {
   return filter === null ? "Nothing logged yet." : `No ${FILTER_NOUN[filter]} notes in the last ${pages * DAYS_PER_PAGE} days.`;
 }
+
+// ---- The filter card: result count, Clear, and the empty state ----
+
+/** "12 notes", "1 note", "0 notes": the number of notes the current filter shows. */
+export const resultCountText = (count: number): string => `${count} ${count === 1 ? "note" : "notes"}`;
+
+/** Clear is shown only while a filter other than All is active. */
+export const showsClear = (filter: QuickFilter | null): boolean => filter !== null;
+
+/** The single friendly empty note shows when nothing matches (and the load didn't fail), instead of empty cards. */
+export const showsEmptyNote = (noteCount: number, hasError: boolean): boolean => noteCount === 0 && !hasError;

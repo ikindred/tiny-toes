@@ -27,7 +27,7 @@ export default function SleepControls({ open, last, today, dayStartIso, dayEndIs
   timeZone: string;
 }) {
   const now = useNow();
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("save");
   const [isTimeOpen, setIsTimeOpen] = useState(false);
   const [customAt, setCustomAt] = useState<string | null>(null);
 

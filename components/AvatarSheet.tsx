@@ -7,6 +7,7 @@ import Spinner from "./Spinner";
 import { useConfirm } from "./ConfirmDialog";
 import { newAvatarPath, prepareAvatar } from "@/lib/avatar-image";
 import { removeBabyAvatar, setBabyAvatar } from "@/app/(app)/actions";
+import { busyMessage } from "@/lib/busy-messages";
 
 const BUCKET = "baby-media";
 const SAVE_FAILURE = "Couldn't save the photo. Check your connection and try again.";
@@ -142,18 +143,18 @@ export default function AvatarSheet({ babyId, babyName, currentUrl, hasPhoto, on
             <>
               <button type="button" onClick={save} disabled={isBusy} className={photoBtn}>
                 {busy === "saving" && <Spinner />}
-                {busy === "saving" ? "Saving…" : "Save"}
+                {busy === "saving" ? busyMessage("save") : "Save"}
               </button>
               <button type="button" onClick={() => fileRef.current?.click()} disabled={isBusy} className={ghost}>
                 {busy === "uploading" && <Spinner />}
-                {busy === "uploading" ? "Uploading…" : "Choose a different photo"}
+                {busy === "uploading" ? busyMessage("upload") : "Choose a different photo"}
               </button>
             </>
           ) : (
             <>
               <button type="button" onClick={() => fileRef.current?.click()} disabled={isBusy} className={photoBtn}>
                 {busy === "uploading" ? <Spinner /> : <Icon name="photo" size={20} />}
-                {busy === "uploading" ? "Uploading…" : "Choose photo"}
+                {busy === "uploading" ? busyMessage("upload") : "Choose photo"}
               </button>
               {hasPhoto && (
                 <button type="button" onClick={remove} disabled={isBusy} className={ghost}>

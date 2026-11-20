@@ -4,6 +4,7 @@ import { Icon } from "./icons";
 import { ghostBtn } from "./ui";
 import Spinner from "./Spinner";
 import { useBeginPending } from "./pending";
+import { busyMessage } from "@/lib/busy-messages";
 
 /**
  * Posts to the existing /auth/signout route, so it works with or without JavaScript.
@@ -35,11 +36,11 @@ export default function SignOutButton({ next, variant = "button", className }: {
     : `${ghostBtn} gap-2 disabled:opacity-60`;
 
   return (
-    <form action="/auth/signout" method="post" onSubmit={() => { setIsSigningOut(true); release.current = begin(); }}>
+    <form action="/auth/signout" method="post" onSubmit={() => { setIsSigningOut(true); release.current = begin("signOut"); }}>
       {next && <input type="hidden" name="next" value={next} />}
       <button disabled={isSigningOut} className={buttonCls}>
         {isSigningOut ? <Spinner /> : <Icon name="logout" size={18} />}
-        {isSigningOut ? "Signing out…" : "Sign out"}
+        {isSigningOut ? busyMessage("signOut") : "Sign out"}
       </button>
     </form>
   );

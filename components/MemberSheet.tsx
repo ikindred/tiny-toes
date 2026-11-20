@@ -35,7 +35,7 @@ export default function MemberRow({ member, isYou, canRemove }: { member: Member
 }
 
 function MemberSheet({ member, isYou, canRemove, onClose }: { member: MemberView; isYou: boolean; canRemove: boolean; onClose: () => void }) {
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("save");
   const [name, setName] = useState(member.displayName ?? "");
   const [relationship, setRelationship] = useState<Relationship>(
     (member.relationship as Relationship | null) ?? DEFAULT_RELATIONSHIP,
@@ -56,7 +56,7 @@ function MemberSheet({ member, isYou, canRemove, onClose }: { member: MemberView
     <LogSheet title={isYou ? "Your details" : `Edit ${member.displayName || "member"}`} icon={<Icon name="family" size={22} />}
       onClose={onClose} onSubmit={onSubmit} isSaving={isPending} error={error}
       footerExtra={canRemove ? (
-        <InlineDelete action={removeMember} data={{ user_id: member.userId }} question={removeQuestion(member.displayName || "this person")}
+        <InlineDelete busy="removeMember" action={removeMember} data={{ user_id: member.userId }} question={removeQuestion(member.displayName || "this person")}
           warning={REMOVE_WARNING} triggerLabel="Remove from family" keepLabel="Keep them" confirmLabel="Yes, remove" onDeleted={onClose} />
       ) : undefined}>
       <Field label={isYou ? "Your name (shown on entries)" : "Name"}>

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dateInZone } from "./age.ts";
-import { emptyMessage, filterSections, matchesFilter, parseInitialFilter } from "./quick-filter.ts";
+import { emptyMessage, filterSections, matchesFilter, parseInitialFilter, resultCountText, showsClear, showsEmptyNote } from "./quick-filter.ts";
 import { quickHref } from "./quick-days.ts";
 
 const dayOf = (iso: string) => dateInZone(new Date(iso), "Asia/Manila");
@@ -67,4 +67,36 @@ test("the URL written by a chip tap round-trips through the initial-filter parse
     assert.equal(parseInitialFilter(url.searchParams.get("kind")), kind);
   }
   assert.equal(quickHref({ kind: "milk", pages: 2 }), "/quick?kind=milk&pages=2");
+});
+
+// ---- the filter card ----
+
+const countOf = (filter: Parameters<typeof filterSections>[1]) =>
+  filterSections(LOGS, filter, dayOf).reduce((total, section) => total + section.logs.length, 0);
+
+test("the result count reads '12 notes' and follows the filter", () => {
+  assert.equal(resultCountText(12), "12 notes");
+  assert.equal(resultCountText(1), "1 note");
+  assert.equal(resultCountText(0), "0 notes");
+  assert.equal(resultCountText(countOf(null)), "7 notes", "All counts every row, legacy ones too");
+  assert.equal(resultCountText(countOf("pee")), "2 notes");
+  assert.equal(resultCountText(countOf("poop")), "1 note");
+  assert.equal(resultCountText(countOf("sleep")), "1 note");
+});
+
+test("Clear shows only while a filter other than All is active", () => {
+  assert.equal(showsClear(null), false);
+  for (const filter of ["pee", "poop", "sleep", "feed", "milk"] as const) assert.equal(showsClear(filter), true, filter);
+});
+
+test("a filter with no notes shows the one friendly note instead of empty cards, and a failed load shows no empty note", () => {
+  const none = LOGS.filter((l) => l.kind !== "feed");
+  const feedCount = filterSections(none, "feed", dayOf).reduce((n, s) => n + s.logs.length, 0);
+  assert.equal(feedCount, 0);
+  assert.equal(showsEmptyNote(feedCount, false), true);
+  assert.equal(emptyMessage("feed", 1), "No feed notes in the last 7 days.");
+  assert.equal(filterSections(none, "feed", dayOf).length, 0, "no empty day cards");
+  assert.equal(showsEmptyNote(3, false), false);
+  assert.equal(showsEmptyNote(0, true), false, "an error has its own message");
+  assert.equal(showsEmptyNote(0, false), true, "nothing logged at all");
 });

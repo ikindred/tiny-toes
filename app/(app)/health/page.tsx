@@ -26,7 +26,7 @@ export default async function Health() {
     <>
       <SectionHeading>Medications</SectionHeading>
       <Details summary="Schedule a medication">
-        <GuardedForm action={addMedication} className="space-y-3">
+        <GuardedForm action={addMedication} busy="save" className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name"><input name="name" required className={inputCls} /></Field>
             <Field label="Dose"><input name="dose" className={inputCls} placeholder="2.5 mL" /></Field>
@@ -34,7 +34,7 @@ export default async function Health() {
           <MedicationScheduleFields initialTimes={[...FREQUENCY_DEFAULTS.once]} initialStart={todayStr()} initialEnd={null} initialEmail />
           <Field label="Notes"><input name="notes" className={inputCls} placeholder="With food, shake well…" /></Field>
           <PhotoPicker babyId={baby.id} name="photos" label="Add a photo (bottle, tube…)" />
-          <SubmitButton>Save</SubmitButton>
+          <SubmitButton busy="save">Save</SubmitButton>
         </GuardedForm>
       </Details>
       {(meds.data ?? []).length === 0 && <EmptyNote>No medications yet.</EmptyNote>}
@@ -42,7 +42,7 @@ export default async function Health() {
 
       <SectionHeading>Doctor notes</SectionHeading>
       <Details summary="Add doctor's note">
-        <GuardedForm action={addDoctorNote} className="space-y-3">
+        <GuardedForm action={addDoctorNote} busy="save" className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Field label="Visit date"><input type="date" name="visit_date" defaultValue={todayStr()} className={inputCls} /></Field>
             <Field label="Doctor"><input name="doctor" className={inputCls} /></Field>
@@ -51,7 +51,7 @@ export default async function Health() {
           <Field label="Summary / diagnosis"><textarea name="summary" required rows={3} className={inputCls} /></Field>
           <Field label="Instructions & follow-up"><textarea name="instructions" rows={3} className={inputCls} /></Field>
           <PhotoPicker babyId={baby.id} name="files" label="Attach prescriptions & results" accept="image/*,application/pdf" />
-          <SubmitButton>Save note</SubmitButton>
+          <SubmitButton busy="save">Save note</SubmitButton>
         </GuardedForm>
       </Details>
       {(notes.data ?? []).length === 0 && <EmptyNote>No doctor notes yet.</EmptyNote>}

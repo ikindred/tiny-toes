@@ -4,17 +4,18 @@ import {
 } from "react";
 import Spinner from "./Spinner";
 import { errorText, isControlFlowError, type ActionResult } from "@/lib/action-result";
+import { BUSY_TIMEOUT_MESSAGE, BUSY_TIMEOUT_MS, busyMessage, usesOverlay, type BusyKey } from "@/lib/busy-messages";
 
 interface UploadState { active: number; done: number; total: number }
 const NO_UPLOADS: UploadState = { active: 0, done: 0, total: 0 };
 
-interface UploadHandle { step: () => void; end: () => void }
+export interface UploadHandle { step: () => void; end: () => void }
 
 interface PendingApi {
   isBusy: boolean;
   isUploading: boolean;
-  /** Registers a running mutation; call the returned function when it settles. Safe to call twice. */
-  begin: () => () => void;
+  /** Registers a running operation under its message key; call the returned function when it settles. Safe to call twice. */
+  begin: (key: BusyKey) => () => void;
   beginUpload: (total: number) => UploadHandle;
 }
 
@@ -28,17 +29,23 @@ const usePendingApi = (): PendingApi => {
   return api;
 };
 
-export function PendingProvider({ children }: { children: ReactNode }) {
-  const [busyCount, setBusyCount] = useState(0);
-  const [upload, setUpload] = useState<UploadState>(NO_UPLOADS);
+interface ActiveOperation { id: number; key: BusyKey }
 
-  const begin = useCallback(() => {
+export function PendingProvider({ children }: { children: ReactNode }) {
+  const [active, setActive] = useState<ActiveOperation[]>([]);
+  const [upload, setUpload] = useState<UploadState>(NO_UPLOADS);
+  // "stuck": held too long, so the overlay is replaced by the notice; "dismissed": the person closed the notice.
+  const [phase, setPhase] = useState<"normal" | "stuck" | "dismissed">("normal");
+  const nextId = useRef(0);
+
+  const begin = useCallback((key: BusyKey) => {
     let isReleased = false;
-    setBusyCount((count) => count + 1);
+    const id = (nextId.current += 1);
+    setActive((list) => [...list, { id, key }]);
     return () => {
       if (isReleased) return;
       isReleased = true;
-      setBusyCount((count) => Math.max(0, count - 1));
+      setActive((list) => list.filter((op) => op.id !== id));
     };
   }, []);
 
@@ -56,7 +63,7 @@ export function PendingProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const isUploading = upload.active > 0;
-  const isBusy = busyCount > 0 || isUploading;
+  const isBusy = active.length > 0 || isUploading;
 
   // A reload or tab close mid-upload would orphan files, so ask first.
   useEffect(() => {
@@ -66,40 +73,64 @@ export function PendingProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("beforeunload", warn);
   }, [isUploading]);
 
+  // Safety net: if something holds the overlay for too long it is dismissed and the person is told, never left stuck.
+  useEffect(() => {
+    if (!isBusy) return;
+    const timer = setTimeout(() => setPhase("stuck"), BUSY_TIMEOUT_MS);
+    return () => { clearTimeout(timer); setPhase("normal"); };
+  }, [isBusy]);
+
   const api = useMemo(() => ({ isBusy, isUploading, begin, beginUpload }), [isBusy, isUploading, begin, beginUpload]);
-  const label = isUploading ? `Uploading ${Math.min(upload.done + 1, upload.total)} of ${upload.total}…` : "Saving…";
+  // The message of what is running now: a photo upload with its count, otherwise the latest operation's own message.
+  const latest = active[active.length - 1];
+  const label = isUploading
+    ? busyMessage("upload", { current: upload.done + 1, total: upload.total })
+    : latest ? busyMessage(latest.key) : "";
 
   return (
     <PendingContext.Provider value={api}>
       {children}
-      <PendingOverlay isBusy={isBusy} label={label} />
+      <PendingOverlay isBusy={isBusy && phase !== "dismissed"} isStuck={phase === "stuck"} label={label} onDismissStuck={() => setPhase("dismissed")} />
     </PendingContext.Provider>
   );
 }
 
 /**
- * Full-screen layer that blocks taps while any mutation runs. It is a manual popover so it lands in the top
- * layer: above the bottom pill, the sidebar and any open <dialog> sheet, which a plain z-index can't beat.
+ * Full-screen layer that blocks taps while a write, upload or similar runs: a dimmed backdrop with the message in a pill
+ * centred on the viewport, never inside a card. It is a manual popover so it lands in the top layer, above the bottom
+ * pill, the sidebar and any open <dialog> sheet. If it has been up for too long it turns into a short "took too long"
+ * notice with an OK button. The message is also announced politely to screen readers.
  */
-function PendingOverlay({ isBusy, label }: { isBusy: boolean; label: string }) {
+function PendingOverlay({ isBusy, isStuck, label, onDismissStuck }: { isBusy: boolean; isStuck: boolean; label: string; onDismissStuck: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const isShown = isBusy || isStuck;
 
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
     const isOpen = el.matches(":popover-open");
-    if (isBusy && !isOpen) el.showPopover();
-    if (!isBusy && isOpen) el.hidePopover();
-  }, [isBusy]);
+    if (isShown && !isOpen) el.showPopover();
+    if (!isShown && isOpen) el.hidePopover();
+  }, [isShown]);
 
   return (
     <>
-      <p role="status" aria-live="polite" className="sr-only">{isBusy ? label : ""}</p>
-      <div ref={ref} popover="manual" aria-hidden="true"
-        className="fixed inset-0 m-0 h-dvh w-dvw max-w-none items-center justify-center border-0 bg-ground/60 p-0 text-ink [&:popover-open]:flex">
+      <p role="status" aria-live="polite" className="sr-only">{isStuck ? BUSY_TIMEOUT_MESSAGE : isBusy ? label : ""}</p>
+      <div ref={ref} popover="manual"
+        className="fixed inset-0 m-0 h-dvh w-dvw max-w-none items-center justify-center border-0 bg-ink/35 p-0 text-ink [&:popover-open]:flex">
         <div className="flex items-center gap-3 rounded-[26px] border-2 border-edge bg-white px-5 py-4 shadow-[0_4px_0_var(--color-lift)]">
-          <span className="text-berry"><Spinner size={26} /></span>
-          <span className="text-sm font-extrabold">{label}</span>
+          {isStuck ? (
+            <>
+              <span className="text-sm font-extrabold">{BUSY_TIMEOUT_MESSAGE}</span>
+              <button type="button" onClick={onDismissStuck}
+                className="inline-flex min-h-11 items-center rounded-full bg-berry px-4 text-sm font-extrabold text-white shadow-[0_3px_0_#8f1f4c]">OK</button>
+            </>
+          ) : (
+            <>
+              <span className="text-berry"><Spinner size={26} /></span>
+              <span aria-hidden="true" className="text-sm font-extrabold">{label}</span>
+            </>
+          )}
         </div>
       </div>
     </>
@@ -117,10 +148,11 @@ export const useUploadTracker = () => usePendingApi().beginUpload;
 type GuardedTask = () => Promise<ActionResult | void>;
 
 /**
- * Runs one mutation at a time: re-entrant calls are ignored, the overlay is held until it settles (success,
- * failure or throw), and the failure message is kept in `error`. Resolves true when it succeeded.
+ * Runs one operation at a time: re-entrant calls are ignored, the overlay (with the message for `busy`) is held until it
+ * settles (success, failure or throw: it is released at once), and the failure message is kept in `error`. Resolves true
+ * when it succeeded. Pass null to skip the overlay.
  */
-export function useGuardedAction(): { run: (task: GuardedTask) => Promise<boolean>; isPending: boolean; error: string; clearError: () => void } {
+export function useGuardedAction(busy: BusyKey | null): { run: (task: GuardedTask) => Promise<boolean>; isPending: boolean; error: string; clearError: () => void } {
   const begin = useBeginPending();
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState("");
@@ -130,7 +162,8 @@ export function useGuardedAction(): { run: (task: GuardedTask) => Promise<boolea
     if (isInFlight.current) { resolve(false); return; }
     isInFlight.current = true;
     setError("");
-    const release = begin();
+    // `busy` null (auth) skips the overlay: the form disables itself and its button shows the state.
+    const release = usesOverlay(busy) ? begin(busy) : () => undefined;
     startTransition(async () => {
       let isOk = false;
       try {
@@ -147,7 +180,7 @@ export function useGuardedAction(): { run: (task: GuardedTask) => Promise<boolea
         resolve(isOk);
       }
     });
-  }), [begin]);
+  }), [begin, busy]);
 
   return { run, isPending, error, clearError: () => setError("") };
 }

@@ -3,7 +3,7 @@ import NavBar from "./NavBar";
 import { Icon } from "./icons";
 import { ConfirmProvider } from "./ConfirmDialog";
 import HeaderMenu from "./HeaderMenu";
-import CopyButton from "./CopyButton";
+import InviteCode from "./InviteCode";
 
 /**
  * The page frame shared by every signed-in page: header (avatar, name, age, menu), the content grid, and the bottom nav.
@@ -29,10 +29,7 @@ export default function AppShell({ avatar, name, ageText, inviteCode, children }
               </div>
             </div>
             {/* Desktop keeps the invite code here (the sidebar holds the links); below lg everything lives in the menu. */}
-            <span className="hidden items-center gap-1 rounded-full border-2 border-dashed border-[#e9c77a] bg-butter py-0.5 pl-3 pr-0.5 text-xs font-bold text-[#6b4a00] lg:inline-flex">
-              Invite code {inviteCode}
-              <CopyButton text={inviteCode} label="Copy" ariaLabel="Copy invite code" className="border-transparent bg-white/60" />
-            </span>
+            <div className="hidden lg:block"><InviteCode code={inviteCode} variant="chip" /></div>
             <HeaderMenu inviteCode={inviteCode} />
             <Icon name="star" size={14} filled strokeWidth={1} className="pointer-events-none absolute left-1/2 top-3.5 text-[#f3c443]" />
           </header>

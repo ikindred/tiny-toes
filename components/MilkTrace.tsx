@@ -65,7 +65,7 @@ function TraceSheet({ id, type, events, timeZone, utcOffset, onClose }: {
       )}
       {batch && batch.steps.length > 1 && <MilkUndoButton id={id} />}
       {/* A refusal (feed notes still use this milk) shows here and deletes nothing. */}
-      <InlineDelete action={deleteQuickLog} data={{ id }} onDeleted={onClose}
+      <InlineDelete busy="delete" action={deleteQuickLog} data={{ id }} onDeleted={onClose}
         question={batch && batch.steps.length > 1 ? DELETE_MILK_QUESTION : DELETE_NOTE_QUESTION} />
     </Sheet>
   );

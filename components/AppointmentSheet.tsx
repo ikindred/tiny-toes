@@ -42,7 +42,7 @@ export function AppointmentRowButton({ values, ariaLabel, className, children }:
 
 function AppointmentDialog({ initial, onClose }: { initial: AppointmentValues; onClose: () => void }) {
   const isEdit = initial.id !== "";
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("save");
   const [values, setValues] = useState(initial);
   const set = (patch: Partial<AppointmentValues>) => setValues((v) => ({ ...v, ...patch }));
 
@@ -56,7 +56,7 @@ function AppointmentDialog({ initial, onClose }: { initial: AppointmentValues; o
   return (
     <LogSheet title={isEdit ? "Edit appointment" : "Add appointment"} icon={<Icon name="cal" size={22} />} onClose={onClose}
       onSubmit={onSubmit} isSaving={isPending} error={error}
-      footerExtra={isEdit ? <InlineDelete action={deleteRow} data={{ table: "appointments", id: initial.id }} question={DELETE_NOTE_QUESTION} onDeleted={onClose} /> : undefined}>
+      footerExtra={isEdit ? <InlineDelete busy="delete" action={deleteRow} data={{ table: "appointments", id: initial.id }} question={DELETE_NOTE_QUESTION} onDeleted={onClose} /> : undefined}>
       <Field label="What">
         <input value={values.title} onChange={(e) => set({ title: e.target.value })} required className={inputCls} placeholder="Pediatrician check-up, vaccine…" />
       </Field>

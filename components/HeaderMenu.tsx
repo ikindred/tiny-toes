@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Icon, type IconName } from "./icons";
 import Sheet from "./Sheet";
 import SignOutButton from "./SignOutButton";
-import CopyButton from "./CopyButton";
+import InviteCode from "./InviteCode";
 
 const LINKS: { href: string; label: string; icon: IconName }[] = [
   { href: "/analytics", label: "Analytics", icon: "chart" },
@@ -32,12 +32,9 @@ export default function HeaderMenu({ inviteCode }: { inviteCode: string }) {
               </li>
             ))}
           </ul>
-          <div className="space-y-2 rounded-[20px] border-2 border-dashed border-[#e9c77a] bg-butter p-3">
-            <p className="text-xs font-bold text-[#6b4a00]">Invite code</p>
-            <div className="flex items-center justify-between gap-2">
-              <span className="min-w-0 break-all font-display text-lg font-semibold text-[#6b4a00]">{inviteCode}</span>
-              <CopyButton text={inviteCode} label="Copy" ariaLabel="Copy invite code" />
-            </div>
+          <div className="space-y-2 rounded-[20px] bg-white p-1">
+            <p className="px-1 text-xs font-bold text-muted">Invite code</p>
+            <InviteCode code={inviteCode} variant="card" />
           </div>
           {/* Last, and set apart by a divider and space, so it isn't tapped by accident while navigating. */}
           <div className="mt-2 border-t-2 border-edge pt-4">

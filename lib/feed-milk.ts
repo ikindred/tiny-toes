@@ -108,7 +108,8 @@ export function parseFeedMilkForm(get: (name: string) => string | null): FeedMil
 }
 
 /** One row of the "Milk used" list (already formatted, safe to send to the browser). */
-export interface FeedMilkOption { id: string; label: string; detail: string }
+/** `lastAt` and `lastLabel` are the batch's last step: the earliest time a feed from it may have. */
+export interface FeedMilkOption { id: string; label: string; detail: string; lastAt: string; lastLabel: string }
 
 /** Shown when deleting a milk batch that feed notes still point at: the delete is refused rather than leaving dangling links. */
 export const milkInUseMessage = (feedCount: number): string =>

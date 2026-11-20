@@ -48,16 +48,16 @@ export default async function Onboarding() {
       </div>
       {user.email && <p className="break-all text-xs font-semibold text-muted">Signed in as {user.email}</p>}
       <Card title="Create your baby's profile" icon="heart" tone="blush">
-        <GuardedForm action={createBaby} className="space-y-3">
+        <GuardedForm action={createBaby} busy="save" className="space-y-3">
           <Field label="Baby's name"><input name="name" required className={inputCls} /></Field>
           <Field label="Birth date"><input name="birth" type="date" required className={inputCls} /></Field>
-          <SubmitButton>Create</SubmitButton>
+          <SubmitButton busy="save">Create</SubmitButton>
         </GuardedForm>
       </Card>
       <Card title="Or join with an invite code" icon="plus" tone="mint">
-        <GuardedForm action={joinBaby} className="space-y-3">
+        <GuardedForm action={joinBaby} busy="joinWithCode" className="space-y-3">
           <Field label="Invite code"><input name="code" required className={inputCls} /></Field>
-          <SubmitButton>Join</SubmitButton>
+          <SubmitButton busy="joinWithCode">Join</SubmitButton>
         </GuardedForm>
       </Card>
       <p className="px-1 text-center text-sm font-semibold text-muted">Got an invite link? Open it from your email.</p>

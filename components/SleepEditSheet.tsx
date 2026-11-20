@@ -26,7 +26,7 @@ export default function SleepEditTrigger({ target, ariaLabel, className, childre
 }
 
 function SleepSheet({ target, onClose }: { target: SleepEditTarget; onClose: () => void }) {
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("save");
   const [startedAt, setStartedAt] = useState(target.startedAtLocal);
   const [endedAt, setEndedAt] = useState(target.endedAtLocal);
   const [note, setNote] = useState(target.note);
@@ -43,7 +43,7 @@ function SleepSheet({ target, onClose }: { target: SleepEditTarget; onClose: () 
 
   return (
     <LogSheet title="Edit sleep" icon={<Icon name="moon" size={22} />} onClose={onClose} onSubmit={onSubmit} isSaving={isPending} error={error}
-      footerExtra={<InlineDelete action={deleteSleep} data={{ id: target.id }} question={DELETE_NOTE_QUESTION} onDeleted={onClose} />}>
+      footerExtra={<InlineDelete busy="delete" action={deleteSleep} data={{ id: target.id }} question={DELETE_NOTE_QUESTION} onDeleted={onClose} />}>
       <Field label="Fell asleep">
         <input type="datetime-local" required value={startedAt} onChange={(e) => setStartedAt(e.target.value)} className={`${inputCls} min-w-0`} />
       </Field>

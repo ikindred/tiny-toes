@@ -1,8 +1,9 @@
 // Server-side glue for the optional milk on a feed note. Rules live in feed-milk.ts; this only reads and calls the functions.
 import type { createClient } from "@/lib/supabase/server";
-import { TZ_OFFSET, fmtLogTime } from "@/lib/baby";
+import { TZ, TZ_OFFSET, fmtLogTime } from "@/lib/baby";
 import { cacheColumns, isMilkEventKind, milkStatusLabel, type LifecycleEvent } from "@/lib/milk-lifecycle";
 import { milkTypeLabel, type MilkType } from "@/lib/milk";
+import { nounFor, normalizeStepTime, validateStepTime } from "@/lib/milk-step-time";
 import {
   LATER_EVENTS_MESSAGE, cacheWithoutLast, milkInUseMessage, canUnlinkFeedMilk, eligibleBatches, feedMilkSummary, planFeedMilk,
   planNewMilkWithFeed, type FeedMilkChange, type FeedMilkOption,
@@ -18,6 +19,8 @@ const RPC_MESSAGES: Record<string, string> = {
   milk_not_found: "That milk note no longer exists.",
   feed_not_found: "This feed note no longer exists.",
   feed_already_linked: "This feed already has milk. Reload and try again.",
+  milk_step_before_previous: "That time is earlier than the previous step.",
+  milk_step_in_future: "Can't be in the future",
   milk_has_later_events: LATER_EVENTS_MESSAGE,
 };
 const rpcMessage = (error: { message: string }) => {
@@ -95,10 +98,22 @@ export async function saveFeedMilk(
 
   // Plan the new link first (against the batch as it will be after any unlink), so nothing is written on a rule failure.
   let apply: { batch: string | null; newBatch: unknown; expectedLast: string | null; cache: unknown; summary: string };
+  // The feed's time must follow the batch's last step (equal is fine) and not be in the future: same wording as the picker.
+  const checkedFeedAt = (previous: { kind: LifecycleEvent["kind"]; at: Date; type: MilkType } | null): Date => {
+    const at = normalizeStepTime(feedAt, previous);
+    const check = validateStepTime({ at, previous, now, timeZone: TZ });
+    if (!check.ok) throw new Error(check.message);
+    return at;
+  };
+  let finalFeedAt = feedAt;
   if (change.mode === "new") {
+    const pumpedAt = resolvePumpedAt(change.pumpedLocal);
+    const pumpedCheck = validateStepTime({ at: pumpedAt, previous: null, now, timeZone: TZ });
+    if (!pumpedCheck.ok) throw new Error(pumpedCheck.message);
+    finalFeedAt = checkedFeedAt({ kind: "pumped", at: pumpedAt, type: change.type });
     const plan = planNewMilkWithFeed({
-      type: change.type, location: change.location, pumpedAt: resolvePumpedAt(change.pumpedLocal),
-      outcome: change.outcome, feedAt, now, utcOffset: TZ_OFFSET,
+      type: change.type, location: change.location, pumpedAt,
+      outcome: change.outcome, feedAt: finalFeedAt, now, utcOffset: TZ_OFFSET,
     });
     apply = {
       batch: null, expectedLast: null, cache: cacheColumns(plan.batch), summary: feedMilkSummary(change.type, change.outcome),
@@ -110,7 +125,9 @@ export async function saveFeedMilk(
   } else {
     const history = await loadMilkHistory(supabase, change.batchId);
     const live = change.batchId === link.batchId ? history.events.slice(0, -1) : history.events;
-    const batch = planFeedMilk(history.type, live, change.outcome, feedAt, now, TZ_OFFSET);
+    const last = live.at(-1);
+    finalFeedAt = checkedFeedAt(last ? { kind: last.kind, at: last.at, type: history.type } : null);
+    const batch = planFeedMilk(history.type, live, change.outcome, finalFeedAt, now, TZ_OFFSET);
     apply = {
       batch: change.batchId, newBatch: null, expectedLast: live.at(-1)?.id ?? null, cache: cacheColumns(batch),
       summary: feedMilkSummary(history.type, change.outcome),
@@ -119,7 +136,7 @@ export async function saveFeedMilk(
 
   await unlinkIfAllowed(supabase, feedId, link);
   const { error } = await supabase.rpc("feed_apply_milk", {
-    p_feed: feedId, p_feed_at: feedAt.toISOString(), p_batch: apply.batch, p_new: apply.newBatch,
+    p_feed: feedId, p_feed_at: finalFeedAt.toISOString(), p_batch: apply.batch, p_new: apply.newBatch,
     p_outcome: change.outcome, p_expected_last: apply.expectedLast, p_cache: apply.cache, p_summary: apply.summary,
   });
   if (error) throw new Error(rpcMessage(error));
@@ -169,5 +186,7 @@ export async function listFeedMilkOptions(supabase: Supabase, babyId: string, fe
     id,
     label: `${milkTypeLabel(type)} · ${milkStatusLabel(batch.status)}`,
     detail: `Discard by ${fmtLogTime(batch.discardBy.toISOString())}`,
+    lastAt: batch.steps[batch.steps.length - 1].at.toISOString(),
+    lastLabel: nounFor(batch.steps[batch.steps.length - 1].kind, type),
   }));
 }

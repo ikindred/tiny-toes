@@ -1,10 +1,10 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireBabyFresh as requireBaby, TZ_OFFSET, todayStr } from "@/lib/baby";
+import { requireBabyFresh as requireBaby, TZ, TZ_OFFSET, todayStr } from "@/lib/baby";
 import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
 import type { MilkResult } from "@/lib/milk";
-import { assertNotFuture } from "@/lib/milk-time";
+import { normalizeStepTime, validateStepTime } from "@/lib/milk-step-time";
 import { cacheColumns, deriveBatch, isMilkEventKind, validateNewEvent, type MilkEventKind } from "@/lib/milk-lifecycle";
 import { runAction, type ActionResult } from "@/lib/action-result";
 import { parseFeedMilkForm, type FeedMilkOption } from "@/lib/feed-milk";
@@ -331,6 +331,8 @@ const MILK_RPC_ERRORS: Record<string, string> = {
   milk_not_found: "This milk note no longer exists.",
   milk_not_allowed: "You can't add milk for this baby.",
   milk_cannot_undo_first: "The first step can't be undone. Delete the entry instead.",
+  milk_step_before_previous: "That time is earlier than the previous step.",
+  milk_step_in_future: "Can't be in the future",
 };
 
 /** A readable message for a failed milk function call; database details never reach the screen. */
@@ -352,7 +354,8 @@ export async function addMilkLog(f: FormData): Promise<MilkResult> {
 
     const loggedAt = new Date(localToIso(s(f, "logged_at")));
     // Never trust the client's date: a "time pumped" in the future would push discard-by days out.
-    assertNotFuture(loggedAt, new Date());
+    const pumpedCheck = validateStepTime({ at: loggedAt, previous: null, now: new Date(), timeZone: TZ });
+    if (!pumpedCheck.ok) throw new Error(pumpedCheck.message);
 
     const kinds: MilkEventKind[] = ["pumped", ...(location === "fridge" ? ["moved_fridge" as const] : location === "freezer" ? ["moved_freezer" as const] : [])];
     const events = kinds.map((kind) => ({ kind, at: loggedAt }));
@@ -383,9 +386,14 @@ export async function addMilkEvent(f: FormData): Promise<MilkResult> {
     const kind = s(f, "kind");
     if (!isMilkEventKind(kind) || kind === "pumped") throw new Error("Choose a valid step.");
     const now = new Date();
-    const at = s(f, "at") ? new Date(localToIso(s(f, "at"))) : now;
-
     const history = await loadMilkHistory(supabase, id);
+
+    // The step's time: not before the step it follows (equal is fine) and not in the future, with the same wording as the picker.
+    const lastEvent = history.events.at(-1);
+    const previous = lastEvent ? { kind: lastEvent.kind, at: lastEvent.at, type: history.type } : null;
+    const at = normalizeStepTime(s(f, "at") ? new Date(localToIso(s(f, "at"))) : now, previous);
+    const check = validateStepTime({ at, previous, now, timeZone: TZ });
+    if (!check.ok) throw new Error(check.message);
     const batch = validateNewEvent(history.type, history.events, { kind, at }, now, TZ_OFFSET);
 
     const { error } = await supabase.rpc("milk_append_event", {

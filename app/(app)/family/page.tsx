@@ -3,7 +3,7 @@ import { Card, fmtDate } from "@/components/ui";
 import InviteForm from "@/components/InviteForm";
 import PendingInviteRow from "@/components/PendingInviteRow";
 import MemberRow from "@/components/MemberSheet";
-import CopyButton from "@/components/CopyButton";
+import InviteCode from "@/components/InviteCode";
 import { daysLeftNow, statusNow } from "@/lib/invite-shared";
 import { canEditMember, removeDecision } from "@/lib/family";
 import { relationshipText } from "@/lib/relationship";
@@ -63,12 +63,7 @@ export default async function Family() {
           <p className="text-sm font-semibold leading-relaxed text-muted">
             Prefer a code? Someone with an account can enter this on the welcome screen to join {baby.name}&apos;s diary.
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border-2 border-dashed border-[#e9c77a] bg-butter px-3 py-1.5 text-sm font-bold text-[#6b4a00]">
-              {baby.invite_code}
-            </span>
-            <CopyButton text={baby.invite_code} label="Copy code" ariaLabel="Copy invite code" />
-          </div>
+          <InviteCode code={baby.invite_code} variant="card" />
         </Card>
       </div>
 

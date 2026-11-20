@@ -1,7 +1,9 @@
 "use client";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { loadFeedMilkOptions } from "@/app/(app)/actions";
 import { Field, inputCls } from "./ui";
+import { useNow } from "./useNow";
+import { localRangeError, type LocalMin } from "@/lib/milk-step-time";
 import { MILK_TYPES, milkTypeLabel, toLocalInputValue, type MilkType } from "@/lib/milk";
 import type { FeedMilkOption, FeedMilkOutcome } from "@/lib/feed-milk";
 
@@ -16,9 +18,18 @@ const off = "border-edge bg-white text-muted";
  * so a feed saved without touching it behaves exactly as before. The batch list loads only when the row is opened.
  * Nothing is created here: the choice rides along with the form and is applied when the feed is saved.
  */
-export default function FeedMilkPicker({ linkedSummary, timeZone }: { linkedSummary: string | null; timeZone: string }) {
+export default function FeedMilkPicker({ linkedSummary, timeZone, feedTime, onMinChange }: {
+  linkedSummary: string | null; timeZone: string;
+  /** The feed's time (datetime-local): the list shows the batches usable at that time, and reloads when it changes */
+  feedTime: string;
+  /** The earliest time this choice allows for the feed (the batch's last step, or the new milk's pumped time), or null */
+  onMinChange: (min: LocalMin | null) => void;
+}) {
   const baseId = useId();
   const detailsRef = useRef<HTMLDetailsElement>(null);
+  const [isOpen, setIsOpen] = useState(false);
+  const now = useNow();
+  const nowLocal = now === null ? "" : toLocalInputValue(new Date(now), timeZone);
   // "No milk / skip" leaves an unlinked feed untouched, and removes the milk from a linked one.
   const skipChoice: Choice = linkedSummary ? "none" : "keep";
   const [choice, setChoice] = useState<Choice>("keep");
@@ -32,17 +43,30 @@ export default function FeedMilkPicker({ linkedSummary, timeZone }: { linkedSumm
   const showOutcome = choice !== "keep" && choice !== "none";
   const isSkipped = choice === skipChoice || (choice === "keep" && !linkedSummary);
 
-  async function onToggle() {
-    const details = detailsRef.current;
-    if (!details?.open || options) return;
-    const form = details.closest("form");
-    const loggedAt = (form?.querySelector("[data-log-time]") as HTMLInputElement | null)?.value;
-    if (!loggedAt) return setLoadError("Set the feed time first.");
-    const result = await loadFeedMilkOptions(loggedAt);
-    if ("error" in result) return setLoadError(result.error);
-    setLoadError(null);
-    setOptions(result.options);
-  }
+  // Load the usable batches when the row is opened, and again if the feed's time changes (a batch may no longer fit).
+  useEffect(() => {
+    if (!isOpen || !feedTime) return;
+    let isCancelled = false;
+    void loadFeedMilkOptions(feedTime).then((result) => {
+      if (isCancelled) return;
+      if ("error" in result) { setLoadError(result.error); return; }
+      setLoadError(null);
+      setOptions(result.options);
+      // A chosen batch that no longer fits at the new time goes back to "no milk".
+      setChoice((current) => (current.startsWith("batch:") && !result.options.some((o) => `batch:${o.id}` === current) ? skipChoice : current));
+    });
+    return () => { isCancelled = true; };
+  }, [isOpen, feedTime, skipChoice]);
+
+  // Tell the form the earliest time the feed may have: not before the batch's last step, or the new milk's pumped time.
+  useEffect(() => {
+    const batch = choice.startsWith("batch:") ? options?.find((o) => `batch:${o.id}` === choice) : undefined;
+    if (batch) onMinChange({ local: toLocalInputValue(new Date(batch.lastAt), timeZone), label: batch.lastLabel });
+    else if (choice === "new") onMinChange({ local: pumpedAt, label: newType === "formula" ? "Prepared" : "Pumped" });
+    else onMinChange(null);
+  }, [choice, options, pumpedAt, newType, timeZone, onMinChange]);
+
+  const pumpedError = choice === "new" ? localRangeError(pumpedAt, { min: null, maxLocal: nowLocal }) : null;
 
   const radio = (value: Choice, label: string, detail?: string) => (
     <label key={value} className="flex min-h-11 cursor-pointer items-center gap-2.5 rounded-2xl border-2 border-edge bg-white px-3 py-2 has-[:checked]:border-berry has-[:checked]:bg-blush">
@@ -52,7 +76,7 @@ export default function FeedMilkPicker({ linkedSummary, timeZone }: { linkedSumm
   );
 
   return (
-    <details ref={detailsRef} onToggle={onToggle}>
+    <details ref={detailsRef} onToggle={() => setIsOpen(detailsRef.current?.open ?? false)}>
       <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-full border-2 border-edge bg-ground px-4 text-[13px] font-bold text-muted">
         Milk used{linkedSummary ? ` · ${linkedSummary}` : " (optional)"}
       </summary>
@@ -89,8 +113,10 @@ export default function FeedMilkPicker({ linkedSummary, timeZone }: { linkedSumm
               ))}
             </div>
             <Field label={newType === "formula" ? "Time prepared" : "Time pumped"}>
-              <input type="datetime-local" required value={pumpedAt} max={toLocalInputValue(new Date(), timeZone)} onChange={(e) => setPumpedAt(e.target.value)} className={inputCls} />
+              <input type="datetime-local" required value={pumpedAt} max={nowLocal || undefined} aria-invalid={pumpedError !== null}
+                onChange={(e) => setPumpedAt(e.target.value)} className={inputCls} />
             </Field>
+            {pumpedError && <p role="alert" className="-mt-2 text-xs font-bold text-alert">{pumpedError}</p>}
             <div role="group" aria-label="Where it is kept" className="flex flex-wrap gap-2">
               {LOCATIONS.filter(([value]) => !(newType === "formula" && value === "freezer")).map(([value, label]) => (
                 <button key={value} type="button" aria-pressed={newLocation === value} onClick={() => setNewLocation(value)} className={`${chip} ${newLocation === value ? on : off}`}>

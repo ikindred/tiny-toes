@@ -24,7 +24,7 @@ export default function InviteForm() {
 
   return (
     <div className="space-y-3">
-      <GuardedForm action={submit} className="space-y-3">
+      <GuardedForm action={submit} busy="sendInvite" className="space-y-3">
         <Field label="Their email">
           <input name="email" type="email" required autoComplete="off" placeholder="name@example.com" className={inputCls} />
         </Field>
@@ -38,7 +38,7 @@ export default function InviteForm() {
             <input name="relationship_label" maxLength={MAX_RELATIONSHIP_LABEL} className={inputCls} placeholder="e.g. Nanny, Aunt" />
           </Field>
         )}
-        <SubmitButton pendingLabel="Sending…">Send invite</SubmitButton>
+        <SubmitButton busy="sendInvite">Send invite</SubmitButton>
       </GuardedForm>
       {sent && <CopyLinkPanel url={sent.url} message={sent.message} isEmailSent={sent.emailSent} />}
     </div>

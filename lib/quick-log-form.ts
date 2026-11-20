@@ -98,6 +98,8 @@ export function buildSleepFields(openId: string | null, loggedAt: string, isTime
 // ---- Photos: held in memory, uploaded only on Save ----
 
 export interface UploadSession {
+  /** How many of these files still need uploading (a retry after an error reuses earlier uploads). */
+  pending(files: readonly File[]): number;
   /** Uploads each file not yet uploaded (retries reuse earlier uploads) and returns their paths in order. */
   uploadAll(files: readonly File[]): Promise<string[]>;
   /** After a successful save: deletes uploads the saved row doesn't use (photos removed before saving). */
@@ -113,6 +115,7 @@ export function createUploadSession(
   let used: string[] = [];
   const removeAll = async (paths: string[]) => { if (paths.length) await remove(paths); };
   return {
+    pending: (files) => files.filter((f) => !uploaded.has(f)).length,
     async uploadAll(files) {
       for (const file of files) if (!uploaded.has(file)) uploaded.set(file, await upload(file));
       used = files.map((f) => uploaded.get(f)!);

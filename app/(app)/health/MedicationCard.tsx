@@ -31,7 +31,7 @@ export default function MedicationCard({ med: m, urls }: { med: MedicationCardDa
           <Polaroids urls={m.photo_paths.map((p: string) => urls[p]).filter(Boolean)} />
           <div className="flex flex-wrap gap-2">
             <Link href={`/health/medications/${m.id}/edit`} className={ghostBtn}>Edit</Link>
-            {m.active && <GuardedForm action={stopMedication}><input type="hidden" name="id" value={m.id} /><SubmitButton className={ghostBtn}>Stop</SubmitButton></GuardedForm>}
+            {m.active && <GuardedForm action={stopMedication} busy="save"><input type="hidden" name="id" value={m.id} /><SubmitButton busy="save" className={ghostBtn}>Stop</SubmitButton></GuardedForm>}
             <ConfirmActionButton action={deleteRow} data={{ table: "medications", id: m.id }} className={ghostBtn}
               title="Delete this medication?"
               message={`${m.name}, its dose history and its photos will be removed. This can't be undone.`}>Delete</ConfirmActionButton>

@@ -10,8 +10,7 @@ import { useGuardedAction } from "./pending";
 import { addMeasurement, deleteRow, updateMeasurement } from "@/app/(app)/actions";
 import { DELETE_MEASUREMENT_QUESTION } from "@/lib/delete-flow";
 import { MEASURES, MEASURE_ORDER, parseMeasurementForm } from "@/lib/growth";
-import { createUploadSession } from "@/lib/quick-log-form";
-import { removePhotos, uploadPhoto } from "@/lib/upload-photo";
+import { usePhotoSession } from "./usePhotoSession";
 
 export interface MeasurementValues { id: string; measured_on: string; weight_kg: string; height_cm: string; head_cm: string; note: string }
 
@@ -52,13 +51,13 @@ function MeasurementDialog({ babyId, initial, photos, today, onClose }: {
   babyId: string; initial: MeasurementValues; photos: ExistingPhoto[]; today: string; onClose: () => void;
 }) {
   const isEdit = initial.id !== "";
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("save");
   const [values, setValues] = useState(initial);
   const [files, setFiles] = useState<File[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   // Photos are held in memory and uploaded on Save, so cancelling leaves no file behind.
-  const [session] = useState(() => createUploadSession((file) => uploadPhoto(babyId, file), removePhotos));
+  const { session, uploadAll } = usePhotoSession(babyId);
   const set = (patch: Partial<MeasurementValues>) => setValues((v) => ({ ...v, ...patch }));
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
@@ -71,7 +70,7 @@ function MeasurementDialog({ babyId, initial, photos, today, onClose }: {
       return;
     }
     const isOk = await run(async () => {
-      const paths = await session.uploadAll(files);
+      const paths = await uploadAll(files);
       const formData = new FormData();
       for (const [key, value] of Object.entries(values)) formData.set(key, value);
       formData.set("photos", JSON.stringify(paths));
@@ -91,7 +90,7 @@ function MeasurementDialog({ babyId, initial, photos, today, onClose }: {
   return (
     <LogSheet title={isEdit ? "Edit measurement" : "Add measurement"} icon={<Icon name="ruler" size={22} />} onClose={() => void cancel()}
       onSubmit={onSubmit} isSaving={isPending} error={message || error}
-      footerExtra={isEdit ? <InlineDelete action={deleteRow} data={{ table: "measurements", id: initial.id }} question={DELETE_MEASUREMENT_QUESTION} onDeleted={onClose} /> : undefined}>
+      footerExtra={isEdit ? <InlineDelete busy="delete" action={deleteRow} data={{ table: "measurements", id: initial.id }} question={DELETE_MEASUREMENT_QUESTION} onDeleted={onClose} /> : undefined}>
       <Field label="Date"><input type="date" required max={today} value={values.measured_on} onChange={(e) => set({ measured_on: e.target.value })} className={`${inputCls} min-w-0`} /></Field>
       <div className="grid grid-cols-2 gap-3">
         {MEASURE_ORDER.map((key) => {

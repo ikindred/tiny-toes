@@ -54,9 +54,9 @@ test("rows render no delete control: not for notes, milk, sleep or legacy diaper
 });
 
 test("every details sheet deletes only through InlineDelete, with the existing delete actions", () => {
-  assert.match(read("components/LogDialog.tsx"), /<InlineDelete action=\{deleteQuickLog\}/);
-  assert.match(read("components/MilkTrace.tsx"), /<InlineDelete action=\{deleteQuickLog\}/);
-  assert.match(read("components/SleepEditSheet.tsx"), /<InlineDelete action=\{deleteSleep\}/);
+  assert.match(read("components/LogDialog.tsx"), /<InlineDelete busy="delete" action=\{deleteQuickLog\}/);
+  assert.match(read("components/MilkTrace.tsx"), /<InlineDelete busy="delete" action=\{deleteQuickLog\}/);
+  assert.match(read("components/SleepEditSheet.tsx"), /<InlineDelete busy="delete" action=\{deleteSleep\}/);
   for (const file of ["components/LogDialog.tsx", "components/MilkTrace.tsx", "components/SleepEditSheet.tsx"]) {
     const source = read(file);
     assert.equal(/ConfirmActionButton|window\.confirm|confirm\(/.test(source), false, `${file} has no popup confirm`);

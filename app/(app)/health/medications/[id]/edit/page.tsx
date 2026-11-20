@@ -22,7 +22,7 @@ export default async function EditMedication({ params }: { params: Promise<{ id:
   return (
     <div className="md:col-span-2">
       <Card title="Edit medication" icon="pill" tone="mint">
-        <GuardedForm action={updateMedication} className="space-y-3">
+        <GuardedForm action={updateMedication} busy="save" className="space-y-3">
           <input type="hidden" name="id" value={med.id} />
           <div className="grid grid-cols-2 gap-3">
             <Field label="Name"><input name="name" required defaultValue={med.name} className={inputCls} /></Field>
@@ -35,7 +35,7 @@ export default async function EditMedication({ params }: { params: Promise<{ id:
           <ExistingPhotos photos={photos} name="removed" />
           <PhotoPicker babyId={baby.id} name="photos" label="Add a photo (bottle, tube…)" />
           <div className="flex gap-2">
-            <SubmitButton>Save changes</SubmitButton>
+            <SubmitButton busy="save">Save changes</SubmitButton>
             <Link href="/health" className={ghostBtn}>Cancel</Link>
           </div>
         </GuardedForm>

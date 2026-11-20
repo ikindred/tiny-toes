@@ -7,8 +7,8 @@ import ExistingPhotos, { type ExistingPhoto } from "./ExistingPhotos";
 import Spinner from "./Spinner";
 import { useGuardedAction } from "./pending";
 import { addEntry, updateEntry } from "@/app/(app)/actions";
-import { createUploadSession } from "@/lib/quick-log-form";
-import { removePhotos, uploadPhoto } from "@/lib/upload-photo";
+import { usePhotoSession } from "./usePhotoSession";
+import { busyMessage } from "@/lib/busy-messages";
 
 export interface EntryValues { id: string; kind: string; entry_date: string; title: string; body: string }
 
@@ -20,18 +20,18 @@ export default function EntryForm({ babyId, initial, photos = [], cancelHref }: 
   babyId: string; initial: EntryValues; photos?: ExistingPhoto[]; cancelHref?: string;
 }) {
   const isEdit = initial.id !== "";
-  const { run, isPending, error } = useGuardedAction();
+  const { run, isPending, error } = useGuardedAction("save");
   const [values, setValues] = useState(initial);
   const [files, setFiles] = useState<File[]>([]);
   const [removed, setRemoved] = useState<string[]>([]);
-  const [session] = useState(() => createUploadSession((file) => uploadPhoto(babyId, file), removePhotos));
+  const { session, uploadAll } = usePhotoSession(babyId);
   const set = (patch: Partial<EntryValues>) => setValues((v) => ({ ...v, ...patch }));
   const keptExisting = photos.length - removed.length;
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const isOk = await run(async () => {
-      const paths = await session.uploadAll(files);
+      const paths = await uploadAll(files);
       const formData = new FormData();
       formData.set("id", values.id);
       formData.set("kind", values.kind);
@@ -65,7 +65,7 @@ export default function EntryForm({ babyId, initial, photos = [], cancelHref }: 
       <div className="flex flex-wrap gap-2">
         <button type="submit" disabled={isPending}
           className="inline-flex min-h-11 items-center gap-2 rounded-full bg-berry px-5 text-sm font-extrabold text-white shadow-[0_3px_0_#8f1f4c] active:translate-y-px active:shadow-none disabled:opacity-60">
-          {isPending && <Spinner size={18} />}{isPending ? "Saving…" : isEdit ? "Save changes" : "Save entry"}
+          {isPending && <Spinner size={18} />}{isPending ? busyMessage("save") : isEdit ? "Save changes" : "Save entry"}
         </button>
         {cancelHref && <Link href={cancelHref} className={ghostBtn}>Cancel</Link>}
       </div>
