@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  advance, cardPose, deckCounter, dragProgress, dragRotation, flickVelocity, flyOffTransform, isTap, retreat, shouldCommitSwipe, visibleCards,
+  animatedCards, advance, cardPose, deckCounter, dragProgress, dragRotation, flickVelocity, flyOffTransform, isLocked, isTap, retreat, shouldCommitSwipe, targetTop, visibleCards, ENTER_FROM,
 } from "./photo-deck.ts";
 
 test("only the top three cards are visible: 1, 2, 3 and 7 photos", () => {
@@ -61,7 +61,7 @@ test("a tap is under 6px of movement; anything more is a drag", () => {
   assert.equal(isTap(40), false);
 });
 
-test("while dragging, the card tilts by dx/20 degrees and the cards behind grow toward the front", () => {
+test("while dragging, the card tilts by dx/20 degrees and the cards behind move toward the slot in front of them", () => {
   assert.equal(dragRotation(100), 5);
   assert.equal(dragRotation(-60), -3);
   assert.equal(dragProgress(0, 300), 0);
@@ -69,13 +69,62 @@ test("while dragging, the card tilts by dx/20 degrees and the cards behind grow 
   assert.equal(dragProgress(-90, 300), 1);
   assert.equal(dragProgress(400, 300), 1, "capped at 1");
   assert.equal(dragProgress(10, 0), 0);
-  const rest = cardPose(1);
-  assert.deepEqual(rest, { scale: 0.95, y: 9, rotate: -3 });
-  assert.deepEqual(cardPose(2), { scale: 0.9, y: 18, rotate: 2.5 });
-  assert.deepEqual(cardPose(0), { scale: 1, y: 0, rotate: 0 });
-  assert.deepEqual(cardPose(1, 1), { scale: 1, y: 0, rotate: 0 }, "fully dragged: the next card is at the front");
-  assert.deepEqual(cardPose(2, 1), cardPose(1), "and the one behind moves up a place");
-  assert.ok(cardPose(1, 0.5).scale > 0.95 && cardPose(1, 0.5).scale < 1);
+  assert.deepEqual(cardPose(0), { scale: 1, y: 0, rotate: 0, opacity: 1 });
+  assert.deepEqual(cardPose(1), { scale: 0.94, y: 10, rotate: 3, opacity: 0.85 }, "card 2");
+  assert.deepEqual(cardPose(2), { scale: 0.88, y: 20, rotate: -3, opacity: 0.85 }, "card 3");
+  assert.deepEqual(cardPose(1, 1), cardPose(0), "fully dragged: card 2 is at the top size");
+  assert.deepEqual(cardPose(2, 1), cardPose(1), "and card 3 is in card 2's slot");
+  const half = cardPose(1, 0.5);
+  assert.ok(half.scale > 0.94 && half.scale < 1 && half.y > 0 && half.y < 10 && half.opacity > 0.85 && half.opacity < 1);
+  assert.equal(cardPose(3).opacity, 0, "a card past the third is gone");
+});
+
+// ---- both directions ----
+
+test("Next and Previous both wrap at the ends, for 1, 2, 3 and 7 photos", () => {
+  for (const count of [1, 2, 3, 7]) {
+    for (let top = 0; top < count; top += 1) {
+      assert.equal(targetTop(top, count, "next"), (top + 1) % count, `next ${top}/${count}`);
+      assert.equal(targetTop(top, count, "prev"), (top - 1 + count) % count, `prev ${top}/${count}`);
+      assert.equal(targetTop(targetTop(top, count, "next"), count, "prev"), top, "next then prev returns");
+    }
+  }
+  assert.equal(targetTop(6, 7, "next"), 0, "after the last comes the first");
+  assert.equal(targetTop(0, 7, "prev"), 6, "before the first comes the last");
+});
+
+test("Next: the top card leaves and everyone else moves up a place", () => {
+  const cards = animatedCards(7, 0, "next");
+  assert.deepEqual(cards.map((c) => [c.index, c.fromDepth, c.toDepth, c.role]), [
+    [1, 1, 0, "resting"], [2, 2, 1, "resting"], [3, null, 2, "resting"], [0, 0, 6, "leaving"],
+  ].sort((a, b) => (a[2] as number) - (b[2] as number)));
+  assert.equal(cards.filter((c) => c.role === "leaving").length, 1);
+});
+
+test("Previous: the card from the back slides in on top and the others move down a place", () => {
+  const cards = animatedCards(7, 0, "prev");
+  const returning = cards.find((c) => c.role === "returning")!;
+  assert.deepEqual([returning.index, returning.toDepth], [6, 0], "the last photo comes back to the top");
+  assert.equal(returning.fromDepth, null, "it wasn't in the visible deck");
+  assert.deepEqual(cards.filter((c) => c.role === "resting").map((c) => [c.index, c.fromDepth, c.toDepth]), [[0, 0, 1], [1, 1, 2], [2, 2, 3]]);
+  assert.ok(cards.find((c) => c.index === 2)!.toDepth >= 3, "the old third card drops out of the deck");
+  assert.ok(ENTER_FROM.xShare > 1 && ENTER_FROM.opacity === 0, "it enters from beyond the right edge, invisible");
+});
+
+test("with few photos the same cards just change places", () => {
+  // 3 photos: Previous brings the back card (depth 2) to the top.
+  assert.deepEqual(animatedCards(3, 0, "prev").map((c) => [c.index, c.fromDepth, c.toDepth, c.role]),
+    [[2, 2, 0, "returning"], [0, 0, 1, "resting"], [1, 1, 2, "resting"]]);
+  // 2 photos: the other photo comes to the top and the current one drops behind it.
+  assert.deepEqual(animatedCards(2, 0, "prev").map((c) => [c.index, c.toDepth, c.role]), [[1, 0, "returning"], [0, 1, "resting"]]);
+  assert.deepEqual(animatedCards(2, 0, "next").map((c) => [c.index, c.toDepth, c.role]), [[1, 0, "resting"], [0, 1, "leaving"]]);
+  assert.equal(animatedCards(0, 0, "next").length, 0);
+});
+
+test("input is locked while an animation runs", () => {
+  assert.equal(isLocked(null), false);
+  assert.equal(isLocked({ direction: "next" }), true);
+  assert.equal(isLocked({ direction: "prev" }), true);
 });
 
 test("the fly-off goes past the edge in the swiped direction, tilted and faded", () => {

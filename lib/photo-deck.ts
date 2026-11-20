@@ -45,24 +45,72 @@ export const dragProgress = (dx: number, width: number): number =>
 
 export const dragRotation = (dx: number): number => dx / ROTATION_DIVISOR;
 
-export interface CardPose { scale: number; y: number; rotate: number }
+export interface CardPose { scale: number; y: number; rotate: number; opacity: number }
 
-// Resting poses: the top card is full size; the two behind are smaller, lower and tilted so their edges peek out.
+// Resting poses: the top card is full size and clear; the two behind are smaller, lower, tilted and slightly dimmed so
+// their edges and a slice of their photos show on both sides and at the bottom.
 const POSES: readonly CardPose[] = [
-  { scale: 1, y: 0, rotate: 0 },
-  { scale: 0.95, y: 9, rotate: -3 },
-  { scale: 0.9, y: 18, rotate: 2.5 },
+  { scale: 1, y: 0, rotate: 0, opacity: 1 },
+  { scale: 0.94, y: 10, rotate: 3, opacity: 0.85 },
+  { scale: 0.88, y: 20, rotate: -3, opacity: 0.85 },
 ];
 
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 
 /** A card's pose at a depth. While the top card is dragged (progress 0 to 1) each card behind moves toward the pose in front of it. */
 export function cardPose(depth: number, progress = 0): CardPose {
-  const here = POSES[Math.min(depth, POSES.length - 1)];
+  if (depth >= POSES.length) return { ...POSES[POSES.length - 1], opacity: 0 };
+  const here = POSES[depth];
   if (depth === 0) return here;
-  const ahead = POSES[Math.min(depth - 1, POSES.length - 1)];
-  return { scale: lerp(here.scale, ahead.scale, progress), y: lerp(here.y, ahead.y, progress), rotate: lerp(here.rotate, ahead.rotate, progress) };
+  const ahead = POSES[depth - 1];
+  return {
+    scale: lerp(here.scale, ahead.scale, progress), y: lerp(here.y, ahead.y, progress),
+    rotate: lerp(here.rotate, ahead.rotate, progress), opacity: lerp(here.opacity, ahead.opacity, progress),
+  };
 }
+
+// ---- One animation for both directions ----
+
+export type Direction = "next" | "prev";
+
+/** The top card once the animation ends: Next goes forward, Previous brings the card from the back. */
+export const targetTop = (top: number, count: number, direction: Direction): number =>
+  direction === "next" ? advance(top, count) : retreat(top, count);
+
+export type CardRole = "resting" | "leaving" | "returning";
+
+export interface AnimatedCard {
+  index: number;
+  /** Depth before the animation (null when the card isn't in the deck yet) and after it (3 or more means it drops out) */
+  fromDepth: number | null;
+  toDepth: number;
+  role: CardRole;
+}
+
+/**
+ * Every card to render during an animation, top first. Next: the top card leaves (to the back) and the others move up
+ * one place. Previous: the card at the back slides in over the deck and the others move down one place.
+ */
+export function animatedCards(count: number, top: number, direction: Direction): AnimatedCard[] {
+  if (count <= 0) return [];
+  const target = targetTop(top, count, direction);
+  const indices = [...new Set([...visibleCards(count, top), ...visibleCards(count, target)].map((c) => c.index))];
+  const depthFrom = (index: number, base: number) => (index - base + count) % count;
+  return indices
+    .map((index): AnimatedCard => ({
+      index,
+      fromDepth: depthFrom(index, top) < DECK_VISIBLE ? depthFrom(index, top) : null,
+      toDepth: depthFrom(index, target),
+      role: direction === "next" && index === top ? "leaving" : direction === "prev" && index === target ? "returning" : "resting",
+    }))
+    .sort((a, b) => a.toDepth - b.toDepth);
+}
+
+/** Input is ignored while an animation runs, so quick presses can't skip a photo or desync the counter. */
+export const isLocked = (animation: { direction: Direction } | null): boolean => animation !== null;
+
+/** Where a card enters from for Previous: off to the right, tilted and invisible. */
+export const ENTER_FROM = { xShare: 1.1, rotate: 8, opacity: 0 } as const;
 
 /** Where the top card ends up when it flies off: well past the edge, tilted, and faded. */
 export function flyOffTransform(direction: 1 | -1, width: number): { x: number; rotate: number; opacity: number } {

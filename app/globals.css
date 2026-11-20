@@ -26,3 +26,7 @@ body {
 }
 
 a:hover { opacity: 0.85; }
+
+/* A photo-deck card that rejoins the back of a small deck fades in instead of popping in. */
+@keyframes deck-fade-in { from { opacity: 0; } }
+.deck-fade-in { animation: deck-fade-in 250ms ease-out both; }

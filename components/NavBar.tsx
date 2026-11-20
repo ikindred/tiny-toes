@@ -3,6 +3,7 @@ import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import { Icon, type IconName } from "./icons";
 import { APP_NAME } from "@/lib/brand";
+import Logo from "./Logo";
 import SignOutButton from "./SignOutButton";
 import Spinner from "./Spinner";
 
@@ -50,8 +51,8 @@ export default function NavBar() {
       </nav>
 
       <aside className="fixed inset-y-0 left-0 z-10 hidden w-64 flex-col gap-6 border-r-2 border-edge bg-white px-4 py-6 lg:flex">
-        <p className="flex items-center gap-2 px-3 font-display text-2xl font-semibold text-berry-ink">
-          <Icon name="heart" size={22} filled strokeWidth={1} className="text-[#f2799c]" />
+        <p className="flex items-center gap-2.5 px-3 font-display text-2xl font-semibold text-berry-ink">
+          <Logo size={36} />
           {APP_NAME}
         </p>
         <nav aria-label="Main">
