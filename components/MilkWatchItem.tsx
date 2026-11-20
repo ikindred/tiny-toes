@@ -36,7 +36,7 @@ const discardedBtn =
 export default function MilkWatchItem({
   id, type, events, discardBy, discardLabel, useByLabel, timeZone, utcOffset, clockText, note, photoUrls,
 }: {
-  id: string; type: MilkType; events: { kind: string; at: string }[]; discardBy: string; discardLabel: string;
+  id: string; type: MilkType; events: { kind: string; at: string; fromFeed?: boolean }[]; discardBy: string; discardLabel: string;
   useByLabel: string; timeZone: string; utcOffset: string; clockText: string; note: string | null; photoUrls: string[];
 }) {
   const now = useNow();
@@ -55,6 +55,7 @@ export default function MilkWatchItem({
       return null;
     }
   }, [type, events, utcOffset]);
+  const feedStepKeys = new Set(events.filter((e) => e.fromFeed).map((e) => `${e.kind}|${new Date(e.at).getTime()}`));
 
   const discardByIso = batch ? batch.discardBy.toISOString() : discardBy;
   const columns = batch ? cacheColumns(batch) : null;
@@ -200,7 +201,12 @@ export default function MilkWatchItem({
             </summary>
             {nowDate && (
               <ol className="space-y-1.5 pb-1 pt-1 text-[13px] font-semibold">
-                {batch.steps.map((s, i) => <li key={`${s.kind}-${i}`}>{describeStepLine(type, s, nowDate, timeZone)}</li>)}
+                {batch.steps.map((s, i) => (
+                  <li key={`${s.kind}-${i}`}>
+                    {describeStepLine(type, s, nowDate, timeZone)}
+                    {feedStepKeys.has(`${s.kind}|${s.at.getTime()}`) && <span className="text-muted"> (from a feed note)</span>}
+                  </li>
+                ))}
               </ol>
             )}
           </details>

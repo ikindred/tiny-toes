@@ -1,7 +1,7 @@
 import GuardedForm from "@/components/GuardedForm";
 import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
-import { fmtLogTime, toLocalInput } from "@/lib/baby";
+import { TZ, fmtLogTime, toLocalInput } from "@/lib/baby";
 import { DIAPER_CHANGE_KIND, isDiaperChange, isDiaperTaggable } from "@/lib/diaper";
 import DiaperChip from "@/components/DiaperChip";
 import { milkStatusLabel, type MilkBatchStatus } from "@/lib/milk-lifecycle";
@@ -11,6 +11,7 @@ import { Icon } from "@/components/icons";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
 import ExistingPhotos from "@/components/ExistingPhotos";
 import PhotoPicker from "@/components/PhotoPicker";
+import FeedMilkPicker from "@/components/FeedMilkPicker";
 import { deleteQuickLog, updateQuickLog } from "./actions";
 import { KIND_META, type QuickLogRecord } from "./quickKinds";
 
@@ -55,6 +56,9 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
               {!milk.milk_closed_at && <span>· Discard by {fmtLogTime(milk.discard_by)}</span>}
             </p>
           )}
+          {log.kind === "feed" && log.milk_link_summary && (
+            <p><span className="inline-flex rounded-full bg-lav px-2.5 py-0.5 text-xs font-extrabold text-[#5b3fa6]">{log.milk_link_summary}</span></p>
+          )}
           {log.note && <p className="break-words text-[13px] font-semibold text-muted">{log.note}</p>}
         </div>
         <Thumbs urls={photos.map((p) => p.url)} />
@@ -90,6 +94,7 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
                 </label>
               </>
             )}
+            {log.kind === "feed" && <FeedMilkPicker linkedSummary={log.milk_link_summary ?? null} timeZone={TZ} />}
             <ExistingPhotos photos={photos} name="removed" />
             <PhotoPicker babyId={babyId} name="photos" />
             <div className="flex gap-2">

@@ -7,7 +7,7 @@ import { Icon } from "@/components/icons";
 import { MILK_GUIDANCE_NOTE, clockLabel, type MilkLog } from "@/lib/milk";
 import { isRecentlyClosed, recentlyClosedCutoff } from "@/lib/milk-lifecycle";
 
-type MilkLogWithEvents = MilkLog & { milk_events: { kind: string; at: string; voided_at: string | null }[] | null };
+type MilkLogWithEvents = MilkLog & { milk_events: { kind: string; at: string; note: string | null; voided_at: string | null }[] | null };
 
 const shortDate = (iso: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" }).format(new Date(iso));
@@ -21,7 +21,7 @@ export default async function MilkWatchCard({ supabase, baby }: {
 }) {
   const now = new Date();
   // One query: open batches and those closed within 24 hours, each with its event trace embedded.
-  const { data } = await supabase.from("quick_logs").select("*, milk_events(kind,at,voided_at,seq)")
+  const { data } = await supabase.from("quick_logs").select("*, milk_events!milk_id(kind,at,note,voided_at,seq)")
     .eq("baby_id", baby.id).eq("kind", "milk")
     .or(`milk_closed_at.is.null,milk_closed_at.gt.${recentlyClosedCutoff(now).toISOString()}`)
     .order("discard_by", { ascending: true })
@@ -43,7 +43,7 @@ export default async function MilkWatchCard({ supabase, baby }: {
       <MilkWatchItem
         id={l.id}
         type={l.milk_type}
-        events={(l.milk_events ?? []).filter((e) => !e.voided_at).map((e) => ({ kind: e.kind, at: e.at }))}
+        events={(l.milk_events ?? []).filter((e) => !e.voided_at).map((e) => ({ kind: e.kind, at: e.at, fromFeed: e.note === "feed" }))}
         discardBy={l.discard_by}
         discardLabel={fmtLogTime(l.discard_by)}
         useByLabel={shortDate(l.discard_by)}

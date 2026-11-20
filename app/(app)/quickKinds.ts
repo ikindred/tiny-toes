@@ -35,4 +35,6 @@ export interface QuickLogRecord {
   photo_paths: string[];
   /** Tagged "changed diaper" (pee and poop rows only) */
   diaper_changed?: boolean | null;
+  /** Feed rows only: the milk the feed used, e.g. "Breast milk, leftover" (null when none) */
+  milk_link_summary?: string | null;
 }

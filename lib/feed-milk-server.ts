@@ -1,0 +1,162 @@
+// Server-side glue for the optional milk on a feed note. Rules live in feed-milk.ts; this only reads and calls the functions.
+import type { createClient } from "@/lib/supabase/server";
+import { TZ_OFFSET, fmtLogTime } from "@/lib/baby";
+import { cacheColumns, isMilkEventKind, milkStatusLabel, type LifecycleEvent } from "@/lib/milk-lifecycle";
+import { milkTypeLabel, type MilkType } from "@/lib/milk";
+import {
+  LATER_EVENTS_MESSAGE, cacheWithoutLast, canUnlinkFeedMilk, eligibleBatches, feedMilkSummary, planFeedMilk,
+  planNewMilkWithFeed, type FeedMilkChange, type FeedMilkOption,
+} from "@/lib/feed-milk";
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
+type HistoryEvent = LifecycleEvent & { id: string };
+
+const fail = (error: { message: string } | null) => { if (error) throw new Error(error.message); };
+
+const RPC_MESSAGES: Record<string, string> = {
+  milk_changed: "This milk was just updated somewhere else. Reload and try again.",
+  milk_not_found: "That milk note no longer exists.",
+  feed_not_found: "This feed note no longer exists.",
+  feed_already_linked: "This feed already has milk. Reload and try again.",
+  milk_has_later_events: LATER_EVENTS_MESSAGE,
+};
+const rpcMessage = (error: { message: string }) => {
+  const code = Object.keys(RPC_MESSAGES).find((c) => error.message.includes(c));
+  return code ? RPC_MESSAGES[code] : "Couldn't save the milk for this feed. Please try again.";
+};
+
+/** A batch's type and its live (non-voided) events in order, each with its id. */
+export async function loadMilkHistory(supabase: Supabase, milkId: string): Promise<{ type: MilkType; events: HistoryEvent[] }> {
+  const [batch, rows] = await Promise.all([
+    supabase.from("quick_logs").select("milk_type").eq("id", milkId).eq("kind", "milk").maybeSingle(),
+    supabase.from("milk_events").select("id,kind,at").eq("milk_id", milkId).is("voided_at", null)
+      .order("at", { ascending: true }).order("seq", { ascending: true }),
+  ]);
+  fail(batch.error); fail(rows.error);
+  const type = batch.data?.milk_type;
+  if (type !== "breast" && type !== "formula") throw new Error("This milk note no longer exists.");
+  const events = (rows.data ?? []).map((row) => {
+    if (!isMilkEventKind(row.kind)) throw new Error("This milk note has an unknown step.");
+    return { id: row.id as string, kind: row.kind, at: new Date(row.at as string) };
+  });
+  return { type: type as MilkType, events };
+}
+
+interface FeedLink { batchId: string | null; eventId: string | null; loggedAt: Date }
+
+async function loadFeedLink(supabase: Supabase, feedId: string): Promise<FeedLink> {
+  const { data, error } = await supabase.from("quick_logs").select("milk_batch_id,milk_event_id,logged_at")
+    .eq("id", feedId).eq("kind", "feed").maybeSingle();
+  fail(error);
+  if (!data) throw new Error("This feed note no longer exists.");
+  return { batchId: data.milk_batch_id, eventId: data.milk_event_id, loggedAt: new Date(data.logged_at) };
+}
+
+/** Removes a feed's link (voiding its milk event) when allowed. Returns false when later steps block it. */
+async function unlinkIfAllowed(supabase: Supabase, feedId: string, link: FeedLink): Promise<boolean> {
+  if (!link.batchId || !link.eventId) return true;
+  const history = await loadMilkHistory(supabase, link.batchId);
+  if (!canUnlinkFeedMilk(history.events.map((e) => e.id), link.eventId)) return false;
+  const { error } = await supabase.rpc("feed_unlink_milk", {
+    p_feed: feedId, p_cache: cacheWithoutLast(history.type, history.events, TZ_OFFSET),
+  });
+  if (error) throw new Error(rpcMessage(error));
+  return true;
+}
+
+const MINUTE_MS = 60_000;
+const sameMinute = (a: Date, b: Date) => Math.floor(a.getTime() / MINUTE_MS) === Math.floor(b.getTime() / MINUTE_MS);
+
+/**
+ * Applies the picker's choice to a feed. Everything is validated before the first write, so a rule failure throws and
+ * nothing changes. Returns `{ blocked }` (and changes nothing) when the feed's current milk has later steps.
+ */
+export async function saveFeedMilk(
+  supabase: Supabase, feedId: string, change: FeedMilkChange, feedAt: Date,
+  resolvePumpedAt: (local: string) => Date,
+): Promise<{ blocked?: string }> {
+  const now = new Date();
+  const link = await loadFeedLink(supabase, feedId);
+  if (change.mode === "untouched") {
+    if (link.batchId && !sameMinute(link.loggedAt, feedAt)) {
+      throw new Error("This feed's milk is recorded at its time. Remove the milk first if you need to change the time.");
+    }
+    return {};
+  }
+
+  if (link.eventId && link.batchId) {
+    const linked = await loadMilkHistory(supabase, link.batchId);
+    if (!canUnlinkFeedMilk(linked.events.map((e) => e.id), link.eventId)) return { blocked: LATER_EVENTS_MESSAGE };
+  }
+  if (change.mode === "none") {
+    await unlinkIfAllowed(supabase, feedId, link);
+    return {};
+  }
+
+  // Plan the new link first (against the batch as it will be after any unlink), so nothing is written on a rule failure.
+  let apply: { batch: string | null; newBatch: unknown; expectedLast: string | null; cache: unknown; summary: string };
+  if (change.mode === "new") {
+    const plan = planNewMilkWithFeed({
+      type: change.type, location: change.location, pumpedAt: resolvePumpedAt(change.pumpedLocal),
+      outcome: change.outcome, feedAt, now, utcOffset: TZ_OFFSET,
+    });
+    apply = {
+      batch: null, expectedLast: null, cache: cacheColumns(plan.batch), summary: feedMilkSummary(change.type, change.outcome),
+      newBatch: {
+        type: change.type, logged_at: plan.events[0].at.toISOString(),
+        events: plan.events.map((e) => ({ kind: e.kind, at: e.at.toISOString() })),
+      },
+    };
+  } else {
+    const history = await loadMilkHistory(supabase, change.batchId);
+    const live = change.batchId === link.batchId ? history.events.slice(0, -1) : history.events;
+    const batch = planFeedMilk(history.type, live, change.outcome, feedAt, now, TZ_OFFSET);
+    apply = {
+      batch: change.batchId, newBatch: null, expectedLast: live.at(-1)?.id ?? null, cache: cacheColumns(batch),
+      summary: feedMilkSummary(history.type, change.outcome),
+    };
+  }
+
+  await unlinkIfAllowed(supabase, feedId, link);
+  const { error } = await supabase.rpc("feed_apply_milk", {
+    p_feed: feedId, p_feed_at: feedAt.toISOString(), p_batch: apply.batch, p_new: apply.newBatch,
+    p_outcome: change.outcome, p_expected_last: apply.expectedLast, p_cache: apply.cache, p_summary: apply.summary,
+  });
+  if (error) throw new Error(rpcMessage(error));
+  return {};
+}
+
+/** Before deleting a feed: voids its milk event if still the batch's last, otherwise refuses with a clear message. */
+export async function releaseFeedMilkForDelete(supabase: Supabase, feedId: string): Promise<void> {
+  const { data, error } = await supabase.from("quick_logs").select("milk_batch_id,milk_event_id,logged_at").eq("id", feedId).maybeSingle();
+  fail(error);
+  if (!data?.milk_event_id) return;
+  const link = { batchId: data.milk_batch_id as string | null, eventId: data.milk_event_id as string, loggedAt: new Date(data.logged_at) };
+  if (!(await unlinkIfAllowed(supabase, feedId, link))) throw new Error(LATER_EVENTS_MESSAGE);
+}
+
+const OPEN_BATCH_LIMIT = 50;
+
+/** The usable batches for a feed at `feedAt`, formatted for the list. */
+export async function listFeedMilkOptions(supabase: Supabase, babyId: string, feedAt: Date): Promise<FeedMilkOption[]> {
+  const { data, error } = await supabase.from("quick_logs")
+    .select("id,milk_type,milk_events!milk_id(id,kind,at,voided_at,seq)")
+    .eq("baby_id", babyId).eq("kind", "milk").is("milk_closed_at", null)
+    .order("discard_by", { ascending: true }).limit(OPEN_BATCH_LIMIT);
+  fail(error);
+  const batches = (data ?? []).flatMap((row) => {
+    const type = row.milk_type;
+    if (type !== "breast" && type !== "formula") return [];
+    const events = (row.milk_events ?? [])
+      .filter((e: { voided_at: string | null }) => !e.voided_at)
+      .sort((a: { at: string; seq: number }, b: { at: string; seq: number }) => a.at.localeCompare(b.at) || a.seq - b.seq)
+      .filter((e: { kind: string }) => isMilkEventKind(e.kind))
+      .map((e: { kind: string; at: string }) => ({ kind: e.kind as LifecycleEvent["kind"], at: new Date(e.at) }));
+    return [{ id: row.id as string, type: type as MilkType, events }];
+  });
+  return eligibleBatches(batches, feedAt, TZ_OFFSET).map(({ id, type, batch }) => ({
+    id,
+    label: `${milkTypeLabel(type)} · ${milkStatusLabel(batch.status)}`,
+    detail: `Discard by ${fmtLogTime(batch.discardBy.toISOString())}`,
+  }));
+}

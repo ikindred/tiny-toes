@@ -3,10 +3,12 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireBabyFresh as requireBaby, TZ_OFFSET } from "@/lib/baby";
 import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
-import type { MilkResult, MilkType } from "@/lib/milk";
+import type { MilkResult } from "@/lib/milk";
 import { assertNotFuture } from "@/lib/milk-time";
 import { cacheColumns, deriveBatch, isMilkEventKind, validateNewEvent, type MilkEventKind } from "@/lib/milk-lifecycle";
 import { runAction, type ActionResult } from "@/lib/action-result";
+import { parseFeedMilkForm, type FeedMilkOption } from "@/lib/feed-milk";
+import { listFeedMilkOptions, loadMilkHistory, releaseFeedMilkForDelete, saveFeedMilk } from "@/lib/feed-milk-server";
 import {
   DIAPER_TAGGABLE_KINDS, NOT_TAGGABLE_MESSAGE, diaperChangedFromEditForm, isOneTapKind, parseDiaperToggle,
 } from "@/lib/diaper";
@@ -283,19 +285,37 @@ export async function addQuickLog(f: FormData): Promise<ActionResult> {
 export async function updateQuickLog(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase } = await requireBaby();
+    const id = requireId(f);
     const diaperChanged = diaperChangedFromEditForm((name) => s(f, name));
+    const loggedAt = localToIso(s(f, "logged_at"));
+    // Milk first: a rule failure throws here and nothing on the feed is saved. Without the picker's fields this is a no-op.
+    const milk = s(f, "milk_field") === "1"
+      ? await saveFeedMilk(supabase, id, parseFeedMilkForm((name) => s(f, name)), new Date(loggedAt), (local) => new Date(localToIso(local)))
+      : {};
     await updateRowWithPhotos({
-      supabase, table: "quick_logs", id: requireId(f),
+      supabase, table: "quick_logs", id,
       // The "changed diaper" tag is only sent by pee and poop rows; for any other row the column is left alone.
       fields: {
-        logged_at: localToIso(s(f, "logged_at")), note: s(f, "note"),
+        logged_at: loggedAt, note: s(f, "note"),
         ...(diaperChanged === undefined ? {} : { diaper_changed: diaperChanged }),
       },
       removed: arr(f, "removed"), added: arr(f, "photos"),
     });
     revalidateQuick();
+    // The other edits are saved; only the milk change was refused, so say so instead of redirecting away.
+    if (milk.blocked) throw new Error(`Saved, except the milk: ${milk.blocked}`);
     redirect(returnToPath(f));
   });
+}
+
+/** The usable milk batches for a feed at the given (local) time; called only when the "Milk used" row is opened. */
+export async function loadFeedMilkOptions(loggedAtLocal: string): Promise<{ options: FeedMilkOption[] } | { error: string }> {
+  const { supabase, baby } = await requireBaby();
+  try {
+    return { options: await listFeedMilkOptions(supabase, baby.id, new Date(localToIso(loggedAtLocal))) };
+  } catch (e) {
+    return { error: errorMessage(e) };
+  }
 }
 
 /** One tap: tags or untags a pee or poop log as "changed diaper". Any other kind is refused. */
@@ -313,7 +333,11 @@ export async function setDiaperChanged(f: FormData): Promise<ActionResult> {
 
 export async function deleteQuickLog(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
-    await deleteWithFiles("quick_logs", requireId(f));
+    const { supabase } = await requireBaby();
+    const id = requireId(f);
+    // A feed that used milk gives it back first (its milk event is voided); refused if the milk has moved on.
+    await releaseFeedMilkForDelete(supabase, id);
+    await deleteWithFiles("quick_logs", id);
     revalidateQuick();
   });
 }
@@ -367,23 +391,6 @@ export async function addMilkLog(f: FormData): Promise<MilkResult> {
   } catch (e) {
     return { error: errorMessage(e) };
   }
-}
-
-/** A batch's type and its live (non-voided) events in order, each with its id. */
-async function loadMilkHistory(supabase: Awaited<ReturnType<typeof requireBaby>>["supabase"], milkId: string) {
-  const [batch, rows] = await Promise.all([
-    supabase.from("quick_logs").select("milk_type").eq("id", milkId).eq("kind", "milk").maybeSingle(),
-    supabase.from("milk_events").select("id,kind,at").eq("milk_id", milkId).is("voided_at", null)
-      .order("at", { ascending: true }).order("seq", { ascending: true }),
-  ]);
-  must(batch.error); must(rows.error);
-  const type = batch.data?.milk_type;
-  if (type !== "breast" && type !== "formula") throw new Error("This milk note no longer exists.");
-  const events = (rows.data ?? []).map((row) => {
-    if (!isMilkEventKind(row.kind)) throw new Error("This milk note has an unknown step.");
-    return { id: row.id as string, kind: row.kind, at: new Date(row.at as string) };
-  });
-  return { type: type as MilkType, events };
 }
 
 /**
