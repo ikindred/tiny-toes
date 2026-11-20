@@ -29,7 +29,7 @@ export default function NavBar() {
   const isOn = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
   return (
     <>
-      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 px-3.5 pb-3.5 lg:hidden">
+      <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-10 px-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] lg:hidden">
         {/* Six tabs don't fit at 360px with labels: below md only the active tab shows its label (inactive
             ones keep it for screen readers) and is wider; from md up every tab shows its label. */}
         <ul className="mx-auto flex max-w-xl gap-0.5 rounded-[30px] border-2 border-edge bg-white p-1.5 shadow-[0_4px_0_var(--color-lift)] md:gap-1">

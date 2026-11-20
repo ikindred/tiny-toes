@@ -7,12 +7,15 @@ const TILT = ["-rotate-[2.5deg]", "rotate-2", "rotate-[1.5deg]", "-rotate-2"];
 export interface ExistingPhoto { path: string; url: string }
 
 /** Polaroid thumbnails of already-saved photos with a remove toggle; removed paths go in a hidden input. */
-export default function ExistingPhotos({ photos, name }: { photos: ExistingPhoto[]; name: string }) {
+export default function ExistingPhotos({ photos, name, onChange }: { photos: ExistingPhoto[]; name: string; onChange?: (removed: string[]) => void }) {
   const [removed, setRemoved] = useState<string[]>([]);
   if (!photos.length) return <input type="hidden" name={name} value="[]" />;
 
-  const toggle = (path: string) =>
-    setRemoved((r) => (r.includes(path) ? r.filter((x) => x !== path) : [...r, path]));
+  const toggle = (path: string) => {
+    const next = removed.includes(path) ? removed.filter((x) => x !== path) : [...removed, path];
+    setRemoved(next);
+    onChange?.(next);
+  };
 
   return (
     <div className="space-y-2">

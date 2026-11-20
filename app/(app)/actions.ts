@@ -8,10 +8,8 @@ import { assertNotFuture } from "@/lib/milk-time";
 import { cacheColumns, deriveBatch, isMilkEventKind, validateNewEvent, type MilkEventKind } from "@/lib/milk-lifecycle";
 import { runAction, type ActionResult } from "@/lib/action-result";
 import { parseFeedMilkForm, type FeedMilkOption } from "@/lib/feed-milk";
-import { listFeedMilkOptions, loadMilkHistory, releaseFeedMilkForDelete, saveFeedMilk } from "@/lib/feed-milk-server";
-import {
-  DIAPER_TAGGABLE_KINDS, NOT_TAGGABLE_MESSAGE, diaperChangedFromEditForm, isOneTapKind, parseDiaperToggle,
-} from "@/lib/diaper";
+import { listFeedMilkOptions, loadMilkHistory, checkMilkLinksBeforeDelete, saveFeedMilk } from "@/lib/feed-milk-server";
+import { diaperChangedFromEditForm } from "@/lib/diaper";
 
 const s = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -259,7 +257,6 @@ export async function updateMeasurement(f: FormData): Promise<ActionResult> {
   });
 }
 
-/** One tap: logs now, then reopens that row on Today so a note/photo/time can be added. */
 // Where quick-log forms send you back to: only "/" or /quick with a plain query string is accepted.
 const RETURN_TO = /^\/(quick(\?[A-Za-z0-9=&_-]*)?)?$/;
 const returnToPath = (f: FormData): string => {
@@ -267,20 +264,6 @@ const returnToPath = (f: FormData): string => {
   return value && RETURN_TO.test(value) ? value : "/";
 };
 const revalidateQuick = () => { revalidatePath("/"); revalidatePath("/quick"); };
-
-export async function addQuickLog(f: FormData): Promise<ActionResult> {
-  return runAction(async () => {
-    const { supabase, baby } = await requireBaby();
-    const kind = s(f, "kind");
-    if (!isOneTapKind(kind)) throw new Error("Invalid log type.");
-    const { data, error } = await supabase.from("quick_logs")
-      .insert({ baby_id: baby.id, kind }).select("id").single();
-    must(error);
-    revalidateQuick();
-    // From /quick the filter is cleared so the new log is visible at the top of today's group.
-    redirect(returnToPath(f).startsWith("/quick") ? `/quick?edit=${data?.id}` : `/?edit=${data?.id}`);
-  });
-}
 
 export async function updateQuickLog(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
@@ -318,25 +301,12 @@ export async function loadFeedMilkOptions(loggedAtLocal: string): Promise<{ opti
   }
 }
 
-/** One tap: tags or untags a pee or poop log as "changed diaper". Any other kind is refused. */
-export async function setDiaperChanged(f: FormData): Promise<ActionResult> {
-  return runAction(async () => {
-    const { supabase } = await requireBaby();
-    const { id, value } = parseDiaperToggle((name) => s(f, name));
-    const { data, error } = await supabase.from("quick_logs").update({ diaper_changed: value })
-      .eq("id", id).in("kind", [...DIAPER_TAGGABLE_KINDS]).select("id");
-    must(error);
-    if (!data?.length) throw new Error(NOT_TAGGABLE_MESSAGE);
-    revalidateQuick();
-  });
-}
-
 export async function deleteQuickLog(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase } = await requireBaby();
     const id = requireId(f);
-    // A feed that used milk gives it back first (its milk event is voided); refused if the milk has moved on.
-    await releaseFeedMilkForDelete(supabase, id);
+    // A feed that used milk gives it back first; a milk batch still used by feed notes is refused.
+    await checkMilkLinksBeforeDelete(supabase, id);
     await deleteWithFiles("quick_logs", id);
     revalidateQuick();
   });

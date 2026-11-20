@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import imageCompression from "browser-image-compression";
 import { createClient } from "@/lib/supabase/client";
+import { uploadPhoto } from "@/lib/upload-photo";
 import { Icon } from "./icons";
 import { useBeginPending, useUploadTracker } from "./pending";
 
@@ -20,19 +20,11 @@ export default function PhotoPicker({ babyId, name, label = "Add photos", accept
     const list = Array.from(files);
     const tracker = beginUpload(list.length);
     setBusy(true); setErr("");
-    const supabase = createClient();
     const added: string[] = [];
     try {
       for (const f of list) {
         try {
-          const isImg = f.type.startsWith("image/");
-          const body = isImg
-            ? await imageCompression(f, { maxSizeMB: 0.5, maxWidthOrHeight: 1920, useWebWorker: true })
-            : f;
-          const ext = (f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "");
-          const path = `${babyId}/${crypto.randomUUID()}.${ext}`;
-          const { error } = await supabase.storage.from("baby-media").upload(path, body, { contentType: f.type });
-          if (error) throw error;
+          const path = await uploadPhoto(babyId, f);
           added.push(path);
         } catch (e) {
           setErr((e as Error).message || "Upload failed");

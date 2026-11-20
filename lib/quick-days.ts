@@ -9,6 +9,12 @@ export const QUICK_KIND_ORDER: readonly QuickKind[] = ["feed", "pee", "poop", "m
 export const isQuickKind = (value: string | null | undefined): value is QuickKind =>
   value != null && (QUICK_KIND_ORDER as readonly string[]).includes(value);
 
+/** What the Quick notes filter chips can select: a kind, or sleep sessions. (Legacy diaper_change rows show under All.) */
+export type QuickFilter = QuickKind | "sleep";
+export const QUICK_FILTERS: readonly QuickFilter[] = [...QUICK_KIND_ORDER, "sleep"];
+export const isQuickFilter = (value: string | null | undefined): value is QuickFilter =>
+  value != null && (QUICK_FILTERS as readonly string[]).includes(value);
+
 export const DAYS_PER_PAGE = 7;
 export const MAX_PAGES = 52;
 
@@ -89,7 +95,7 @@ export function formatDayCounts(counts: KindCounts, diaperChanges = 0): string {
 }
 
 /** /quick with only the non-default filters in the query string. */
-export function quickHref({ kind, pages }: { kind: QuickKind | null; pages: number }): string {
+export function quickHref({ kind, pages }: { kind: QuickFilter | null; pages: number }): string {
   const query = [kind ? `kind=${kind}` : null, pages > 1 ? `pages=${pages}` : null].filter(Boolean).join("&");
   return query ? `/quick?${query}` : "/quick";
 }

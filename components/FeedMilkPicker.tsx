@@ -36,7 +36,7 @@ export default function FeedMilkPicker({ linkedSummary, timeZone }: { linkedSumm
     const details = detailsRef.current;
     if (!details?.open || options) return;
     const form = details.closest("form");
-    const loggedAt = (form?.elements.namedItem("logged_at") as HTMLInputElement | null)?.value;
+    const loggedAt = (form?.querySelector("[data-log-time]") as HTMLInputElement | null)?.value;
     if (!loggedAt) return setLoadError("Set the feed time first.");
     const result = await loadFeedMilkOptions(loggedAt);
     if ("error" in result) return setLoadError(result.error);

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { createClient } from "@/lib/supabase/server";
 import { TZ, TZ_OFFSET, fmtLogTime, signUrls, type Baby } from "@/lib/baby";
 import { Card } from "@/components/ui";
@@ -5,9 +6,19 @@ import MilkWatchItem from "@/components/MilkWatchItem";
 import MilkHelpSheet from "@/components/MilkHelpSheet";
 import { Icon } from "@/components/icons";
 import { MILK_GUIDANCE_NOTE, clockLabel, type MilkLog } from "@/lib/milk";
-import { isRecentlyClosed, recentlyClosedCutoff } from "@/lib/milk-lifecycle";
+import { recentlyClosedCutoff } from "@/lib/milk-lifecycle";
+import { milkWatchView } from "@/lib/milk-rows";
+import { quickHref } from "@/lib/quick-days";
 
 type MilkLogWithEvents = MilkLog & { milk_events: { kind: string; at: string; note: string | null; voided_at: string | null }[] | null };
+
+/** Every batch in every status, newest first, each opening its trace: the Quick notes list filtered to milk. */
+const SeeAllMilk = () => (
+  <Link href={quickHref({ kind: "milk", pages: 1 })}
+    className="inline-flex min-h-11 items-center gap-1.5 text-[13px] font-bold text-berry-ink underline">
+    <Icon name="diary" size={16} />See all milk
+  </Link>
+);
 
 const shortDate = (iso: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" }).format(new Date(iso));
@@ -21,22 +32,26 @@ export default async function MilkWatchCard({ supabase, baby }: {
 }) {
   const now = new Date();
   // One query: open batches and those closed within 24 hours, each with its event trace embedded.
-  const { data } = await supabase.from("quick_logs").select("*, milk_events!milk_id(kind,at,note,voided_at,seq)")
+  const result = await supabase.from("quick_logs").select("*, milk_events!milk_id(kind,at,note,voided_at,seq)")
     .eq("baby_id", baby.id).eq("kind", "milk")
     .or(`milk_closed_at.is.null,milk_closed_at.gt.${recentlyClosedCutoff(now).toISOString()}`)
     .order("discard_by", { ascending: true })
     .order("at", { referencedTable: "milk_events", ascending: true })
     .order("seq", { referencedTable: "milk_events", ascending: true });
-  const logs = (data ?? []) as MilkLogWithEvents[];
-  const urls = await signUrls(supabase, logs.flatMap((l) => l.photo_paths));
-
-  // Freezer items stay out of the main list (and are easy to exclude from a future "milk expiring" job).
-  const live = logs.filter((l) => !l.milk_closed_at);
-  const stash = live.filter((l) => l.milk_location === "freezer");
-  const open = live.filter((l) => l.milk_location !== "freezer");
-  const recentlyClosed = logs
-    .filter((l) => l.milk_closed_at && isRecentlyClosed(new Date(l.milk_closed_at), now))
-    .sort((a, b) => new Date(b.milk_closed_at!).getTime() - new Date(a.milk_closed_at!).getTime());
+  // A failed query is an error state, never "No open milk".
+  const view = milkWatchView(result as { data: MilkLogWithEvents[] | null; error: { message: string } | null }, now);
+  if (view.kind === "error") {
+    return (
+      <Card title="Milk watch" icon="milk" tone="lav" right={<MilkHelpSheet />}>
+        <p role="alert" className="flex gap-2 text-sm font-bold text-berry-ink">
+          <Icon name="alert" size={18} className="mt-0.5 flex-none" />{view.message}
+        </p>
+        <SeeAllMilk />
+      </Card>
+    );
+  }
+  const { live, open, stash, recentlyClosed } = view;
+  const urls = await signUrls(supabase, [...live, ...recentlyClosed].flatMap((l) => l.photo_paths));
 
   const renderItem = (l: MilkLogWithEvents) => (
     <li key={l.id}>
@@ -85,6 +100,7 @@ export default async function MilkWatchCard({ supabase, baby }: {
           <ul className="space-y-2 p-2">{recentlyClosed.map(renderItem)}</ul>
         </details>
       )}
+      <SeeAllMilk />
       <p className="text-xs font-semibold text-muted">{MILK_GUIDANCE_NOTE}</p>
     </Card>
   );

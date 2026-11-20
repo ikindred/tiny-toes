@@ -103,9 +103,9 @@ async function TodayDetails() {
   );
 }
 
-async function QuickLogSection({ editId }: { editId?: string }) {
+async function QuickLogSection() {
   const { supabase, baby } = await requireBaby();
-  return <QuickLogCard supabase={supabase} baby={baby} editId={editId} />;
+  return <QuickLogCard supabase={supabase} baby={baby} />;
 }
 
 async function MilkSection() {
@@ -122,12 +122,11 @@ async function SleepSection() {
  * The page returns at once and each section loads in its own Suspense boundary, so their queries start together
  * (the baby is already resolved and shared with the layout) instead of one section waiting on another.
  */
-export default async function Today({ searchParams }: { searchParams: Promise<{ edit?: string }> }) {
-  const { edit } = await searchParams;
+export default async function Today() {
   return (
     <>
       <div className="md:col-span-2">
-        <Suspense fallback={<CardSkeleton icon="heart" rows={3} />}><QuickLogSection editId={edit} /></Suspense>
+        <Suspense fallback={<CardSkeleton icon="heart" rows={3} />}><QuickLogSection /></Suspense>
       </div>
       <div className="md:col-span-2">
         <Suspense fallback={<CardSkeleton icon="milk" rows={1} />}><MilkSection /></Suspense>

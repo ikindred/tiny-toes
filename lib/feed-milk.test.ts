@@ -121,7 +121,7 @@ test("notifications still ignore milk a feed closed (finished) and keep the earl
 
 // ---- the picker's form fields ----
 
-import { parseFeedMilkForm } from "./feed-milk.ts";
+import { milkInUseMessage, parseFeedMilkForm } from "./feed-milk.ts";
 const form = (fields: Record<string, string>) => (name: string) => fields[name] ?? null;
 
 test("a feed saved without touching milk submits nothing the server acts on", () => {
@@ -139,4 +139,9 @@ test("batch and new-milk choices are parsed, defaulting to Finished, and half-fi
   assert.throws(() => parseFeedMilkForm(form({ milk_field: "1", milk_choice: "batch:abc", milk_outcome: "discarded" })), /Finished or Leftover/);
   assert.throws(() => parseFeedMilkForm(form({ milk_field: "1", milk_choice: "new", new_milk_type: "breast" })), /pumped/);
   assert.throws(() => parseFeedMilkForm(form({ milk_field: "1", milk_choice: "new", new_milk_type: "soy" })), /breast milk or formula/);
+});
+
+test("deleting a milk batch that feeds still point at is refused with a clear message", () => {
+  assert.match(milkInUseMessage(1), /used on a feed note.*Remove it from that feed first/);
+  assert.match(milkInUseMessage(3), /3 feed notes.*those feeds/);
 });

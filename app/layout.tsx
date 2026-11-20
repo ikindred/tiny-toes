@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   manifest: "/manifest.webmanifest",
   appleWebApp: { capable: true, title: APP_NAME, statusBarStyle: "default" },
 };
-export const viewport: Viewport = { themeColor: "#fff7f2", width: "device-width", initialScale: 1 };
+export const viewport: Viewport = { themeColor: "#fff7f2", width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

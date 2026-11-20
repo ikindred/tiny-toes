@@ -38,15 +38,7 @@ export const DIAPER_CHANGE_OR_FILTER =
   `kind.eq.${DIAPER_CHANGE_KIND},and(kind.in.(${DIAPER_TAGGABLE_KINDS.join(",")}),diaper_changed.eq.true)`;
 
 // ---- Quick logging ----
-
-/** Kinds that log in one tap (milk opens its own sheet). Each posts straight to addQuickLog. */
-export const ONE_TAP_KINDS = ["pee", "poop", "feed", DIAPER_CHANGE_KIND] as const;
-export type OneTapKind = (typeof ONE_TAP_KINDS)[number];
-
-export const isOneTapKind = (kind: string | null | undefined): kind is OneTapKind =>
-  kind != null && (ONE_TAP_KINDS as readonly string[]).includes(kind);
-
-// ---- Form parsing used by the server actions (kept here so it can be tested without Next or a database) ----
+// Standalone diaper_change rows are legacy: they still count (isDiaperChange) and still render and edit, but nothing creates them.
 
 type FormGet = (name: string) => string | null;
 

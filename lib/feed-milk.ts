@@ -109,3 +109,7 @@ export function parseFeedMilkForm(get: (name: string) => string | null): FeedMil
 
 /** One row of the "Milk used" list (already formatted, safe to send to the browser). */
 export interface FeedMilkOption { id: string; label: string; detail: string }
+
+/** Shown when deleting a milk batch that feed notes still point at: the delete is refused rather than leaving dangling links. */
+export const milkInUseMessage = (feedCount: number): string =>
+  `This milk was used on ${feedCount === 1 ? "a feed note" : `${feedCount} feed notes`}. Remove it from ${feedCount === 1 ? "that feed" : "those feeds"} first, then delete it.`;

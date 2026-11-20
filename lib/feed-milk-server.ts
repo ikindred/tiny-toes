@@ -4,7 +4,7 @@ import { TZ_OFFSET, fmtLogTime } from "@/lib/baby";
 import { cacheColumns, isMilkEventKind, milkStatusLabel, type LifecycleEvent } from "@/lib/milk-lifecycle";
 import { milkTypeLabel, type MilkType } from "@/lib/milk";
 import {
-  LATER_EVENTS_MESSAGE, cacheWithoutLast, canUnlinkFeedMilk, eligibleBatches, feedMilkSummary, planFeedMilk,
+  LATER_EVENTS_MESSAGE, cacheWithoutLast, milkInUseMessage, canUnlinkFeedMilk, eligibleBatches, feedMilkSummary, planFeedMilk,
   planNewMilkWithFeed, type FeedMilkChange, type FeedMilkOption,
 } from "@/lib/feed-milk";
 
@@ -126,13 +126,24 @@ export async function saveFeedMilk(
   return {};
 }
 
-/** Before deleting a feed: voids its milk event if still the batch's last, otherwise refuses with a clear message. */
-export async function releaseFeedMilkForDelete(supabase: Supabase, feedId: string): Promise<void> {
-  const { data, error } = await supabase.from("quick_logs").select("milk_batch_id,milk_event_id,logged_at").eq("id", feedId).maybeSingle();
+/**
+ * Before deleting a quick log. A feed that used milk gives it back first (its milk event is voided, refused if the milk
+ * has moved on). A milk batch that feed notes still point at is refused, so no feed is left with a dangling link.
+ */
+export async function checkMilkLinksBeforeDelete(supabase: Supabase, id: string): Promise<void> {
+  const { data, error } = await supabase.from("quick_logs").select("kind,milk_batch_id,milk_event_id,logged_at").eq("id", id).maybeSingle();
   fail(error);
-  if (!data?.milk_event_id) return;
+  if (!data) return;
+  if (data.kind === "milk") {
+    const { count, error: countError } = await supabase.from("quick_logs").select("id", { count: "exact", head: true })
+      .eq("milk_batch_id", id);
+    fail(countError);
+    if (count) throw new Error(milkInUseMessage(count));
+    return;
+  }
+  if (!data.milk_event_id) return;
   const link = { batchId: data.milk_batch_id as string | null, eventId: data.milk_event_id as string, loggedAt: new Date(data.logged_at) };
-  if (!(await unlinkIfAllowed(supabase, feedId, link))) throw new Error(LATER_EVENTS_MESSAGE);
+  if (!(await unlinkIfAllowed(supabase, id, link))) throw new Error(LATER_EVENTS_MESSAGE);
 }
 
 const OPEN_BATCH_LIMIT = 50;

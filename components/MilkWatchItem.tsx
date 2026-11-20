@@ -5,14 +5,17 @@ import { Icon } from "./icons";
 import { useConfirm } from "./ConfirmDialog";
 import { useNow } from "./useNow";
 import { useGuardedAction } from "./pending";
-import { addMilkEvent, undoMilkEvent } from "@/app/(app)/actions";
+import { addMilkEvent } from "@/app/(app)/actions";
+import MilkHistory from "./MilkHistory";
+import MilkUndoButton from "./MilkUndoButton";
+import { feedStepKeys as feedKeysOf } from "@/lib/milk-rows";
 import { FUTURE_SKEW_MS, discardByLabel, formatTimeLeft, resolveLoggedAtInput } from "@/lib/milk-time";
 import {
   DATE_DISPLAY_THRESHOLD_MS, EXPIRED_MESSAGE, FREEZER_PAST_BEST_MESSAGE, describeMilk, milkStatus, toLocalInputValue,
   warningLines, type MilkStatus, type MilkType,
 } from "@/lib/milk";
 import {
-  MILK_ACTION_LABEL, allowedNext, cacheColumns, deriveBatch, describeStepLine, isMilkEventKind, isPastBestBy, isTerminalStatus,
+  MILK_ACTION_LABEL, allowedNext, cacheColumns, deriveBatch, isMilkEventKind, isPastBestBy, isTerminalStatus,
   milkStatusLabel, type MilkEventKind,
 } from "@/lib/milk-lifecycle";
 
@@ -55,7 +58,7 @@ export default function MilkWatchItem({
       return null;
     }
   }, [type, events, utcOffset]);
-  const feedStepKeys = new Set(events.filter((e) => e.fromFeed).map((e) => `${e.kind}|${new Date(e.at).getTime()}`));
+  const feedKeys = feedKeysOf(events.filter((e) => e.fromFeed).map((e) => ({ ...e, note: "feed" })));
 
   const discardByIso = batch ? batch.discardBy.toISOString() : discardBy;
   const columns = batch ? cacheColumns(batch) : null;
@@ -111,12 +114,6 @@ export default function MilkWatchItem({
     if (customAt) formData.set("at", customAt);
     const isOk = await run(() => addMilkEvent(formData));
     if (isOk) resetTime();
-  }
-
-  async function undo() {
-    const formData = new FormData();
-    formData.set("id", id);
-    await run(() => undoMilkEvent(formData));
   }
 
   function onDiscarded() {
@@ -199,22 +196,9 @@ export default function MilkWatchItem({
             <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[13px] font-bold text-muted underline">
               <Icon name="diary" size={16} />History ({batch.steps.length})
             </summary>
-            {nowDate && (
-              <ol className="space-y-1.5 pb-1 pt-1 text-[13px] font-semibold">
-                {batch.steps.map((s, i) => (
-                  <li key={`${s.kind}-${i}`}>
-                    {describeStepLine(type, s, nowDate, timeZone)}
-                    {feedStepKeys.has(`${s.kind}|${s.at.getTime()}`) && <span className="text-muted"> (from a feed note)</span>}
-                  </li>
-                ))}
-              </ol>
-            )}
+            {nowDate && <MilkHistory type={type} steps={batch.steps} feedKeys={feedKeys} now={nowDate} timeZone={timeZone} />}
           </details>
-          {batch.steps.length > 1 && (
-            <button type="button" onClick={() => void undo()} disabled={isBusy} className={`${ghostBtn} gap-1.5 disabled:opacity-50`}>
-              <Icon name="undo" size={16} />Undo last step
-            </button>
-          )}
+          {batch.steps.length > 1 && <MilkUndoButton id={id} />}
         </div>
       )}
     </div>

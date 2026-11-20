@@ -1,33 +1,36 @@
 import type { createClient } from "@/lib/supabase/server";
-import { signUrls, startOfTodayIso, type Baby } from "@/lib/baby";
+import { TZ, TZ_OFFSET, signUrls, startOfTodayIso, type Baby } from "@/lib/baby";
+import { isShownOnToday, type MilkRowFields } from "@/lib/milk-rows";
 import { Card } from "@/components/ui";
-import LastLogged from "@/components/LastLogged";
-import QuickLogButtons from "./QuickLogButtons";
+import LogNow from "@/components/LogNow";
 import QuickLogRow from "./QuickLogRow";
-import { fetchLastLogged } from "./quickLast";
+import { fetchLogNow } from "./quickLast";
 import type { QuickLogRecord } from "./quickKinds";
 
 /** Today's Quick log: one-tap buttons, the latest of each kind, and today's logs. */
-export default async function QuickLogCard({ supabase, baby, editId }: {
-  supabase: Awaited<ReturnType<typeof createClient>>; baby: Baby; editId?: string;
+export default async function QuickLogCard({ supabase, baby }: {
+  supabase: Awaited<ReturnType<typeof createClient>>; baby: Baby;
 }) {
-  const [todayRes, lastItems] = await Promise.all([
-    supabase.from("quick_logs").select("*").eq("baby_id", baby.id)
-      .gte("logged_at", startOfTodayIso()).order("logged_at", { ascending: false }),
-    fetchLastLogged(supabase, baby.id),
+  const [todayRes, logNow] = await Promise.all([
+    supabase.from("quick_logs").select("*, milk_events!milk_id(kind,at,note,voided_at,seq)").eq("baby_id", baby.id)
+      .gte("logged_at", startOfTodayIso()).order("logged_at", { ascending: false })
+      .order("at", { referencedTable: "milk_events", ascending: true }).order("seq", { referencedTable: "milk_events", ascending: true }),
+    fetchLogNow(supabase, baby.id),
   ]);
-  const logs = (todayRes.data ?? []) as QuickLogRecord[];
+  // Today hides milk that is finished, discarded or expired (Quick notes still lists every batch).
+  const now = new Date();
+  const logs = ((todayRes.data ?? []) as QuickLogRecord[]).filter((l) => isShownOnToday(l as unknown as MilkRowFields, now, TZ_OFFSET));
   const urls = await signUrls(supabase, logs.flatMap((l) => l.photo_paths));
 
   return (
     <Card title="Quick log" icon="heart" tone="blush">
-      <QuickLogButtons babyId={baby.id} returnTo="/" />
-      <LastLogged items={lastItems} />
+      <LogNow babyId={baby.id} timeZone={TZ} data={logNow} />
       <ul className="space-y-2">
         {logs.map((l) => (
-          <QuickLogRow key={l.id} log={l} urls={urls} babyId={baby.id} editId={editId} returnTo="/" />
+          <QuickLogRow key={l.id} log={l} urls={urls} babyId={baby.id} returnTo="/" />
         ))}
-        {!logs.length && <li className="text-sm font-semibold text-muted">Nothing logged today yet.</li>}
+        {todayRes.error && <li role="alert" className="text-sm font-bold text-berry-ink">Couldn&apos;t load today&apos;s notes. Please reload the page.</li>}
+        {!logs.length && !todayRes.error && <li className="text-sm font-semibold text-muted">Nothing logged today yet.</li>}
       </ul>
     </Card>
   );

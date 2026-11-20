@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  DIAPER_CHANGE_OR_FILTER, ONE_TAP_KINDS, countDiaperChanges, diaperChangedFromEditForm, isDiaperChange, isDiaperTaggable,
-  isOneTapKind, lastDiaperChange, parseDiaperToggle,
+  DIAPER_CHANGE_OR_FILTER, countDiaperChanges, diaperChangedFromEditForm, isDiaperChange, isDiaperTaggable,
+  lastDiaperChange, parseDiaperToggle,
 } from "./diaper.ts";
 
 const form = (entries: Record<string, string>) => (name: string) => entries[name] ?? null;
@@ -81,14 +81,6 @@ test("no diaper change means null", () => {
 
 test("the database filter spells out the same definition", () => {
   assert.equal(DIAPER_CHANGE_OR_FILTER, "kind.eq.diaper_change,and(kind.in.(pee,poop),diaper_changed.eq.true)");
-});
-
-// ---- one-tap kinds (what addQuickLog accepts) ----
-
-test("addQuickLog accepts pee, poop, feed and the dry diaper change, and rejects everything else", () => {
-  for (const kind of ONE_TAP_KINDS) assert.equal(isOneTapKind(kind), true, kind);
-  assert.equal(isOneTapKind("diaper_change"), true);
-  for (const bad of ["milk", "diaper", "Pee", "", null, undefined, "pee; drop table"]) assert.equal(isOneTapKind(bad), false, String(bad));
 });
 
 // ---- form parsing behind the actions ----
