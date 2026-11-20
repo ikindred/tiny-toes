@@ -45,22 +45,17 @@ test("the server rule: existing minus removed plus new must fit, and an entry al
 
 // ---- the stack ----
 
-test("the stack shows one, two or three prints with the top one clear, and a +N badge past three", () => {
+test("the stack shows one, two or three prints with the first in front, and a +N badge past three", () => {
   assert.deepEqual(stackLayout(0), { items: [], badge: null });
   for (const [count, shown, badge] of [[1, 1, null], [2, 2, null], [3, 3, null], [7, 3, "+4"], [4, 3, "+1"]] as const) {
     const layout = stackLayout(count);
     assert.equal(layout.items.length, shown, `${count} photos`);
     assert.equal(layout.badge, badge, `${count} photos badge`);
-    const top = layout.items.find((i) => i.z === shown)!;
-    assert.equal(top.index, 0, "the first photo is on top");
-    assert.ok(Math.abs(top.rotate) <= 2, "and nearly straight");
+    assert.deepEqual(layout.items.map((i) => i.z), Array.from({ length: shown }, (_, i) => shown - i), "front to back");
+    assert.equal(layout.items[0].index, 0, "the first photo is on top");
   }
-  const three = stackLayout(3).items;
-  assert.equal(new Set(three.map((i) => i.rotate)).size, 3, "each print has its own rotation");
-  assert.deepEqual(three.map((i) => i.z), [3, 2, 1]);
 });
 
-// ---- carousel ----
 
 test("the lightbox counter is clamped to the photos", () => {
   assert.equal(slideCounter(1, 6), "2 / 6");

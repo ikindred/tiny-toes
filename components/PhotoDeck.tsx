@@ -1,231 +1,192 @@
 "use client";
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { Icon } from "./icons";
+import { LazyMotion, animate, m, useMotionValue, useReducedMotion, useTransform, type MotionValue, type PanInfo } from "motion/react";
 import {
-  ENTER_FROM, FLY_OFF_MS, SPRING_BACK_MS, animatedCards, cardPose, deckCounter, dragProgress, dragRotation, flickVelocity, flyOffTransform,
-  isLocked, isTap, shouldCommitSwipe, targetTop, visibleCards, type AnimatedCard, type CardPose, type Direction,
+  dragProgress, dragRotation, flyOffDistance, isTap, photoAnnouncement, revealIndex, shouldCommitSwipe, swipeSide, visibleCards, type Side,
 } from "@/lib/photo-deck";
+import { stackTransform } from "@/lib/stack-transform";
 import type { GalleryPhoto } from "./EntryGallery";
 
-const REDUCED_FADE_MS = 120;
-const subscribeMotion = (onChange: () => void) => {
-  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-};
-const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// The drag features load only when the deck does (the entry page), so the rest of the app doesn't pay for them.
+const loadFeatures = () => import("./motionFeatures").then((module) => module.default);
 
-/** One running animation. It starts in "start" (cards where they are), then "run" (cards move to where they are going). */
-interface Animation { direction: Direction; flyDirection: 1 | -1; stage: "start" | "run" }
-interface Pointer { startX: number; lastX: number; lastT: number; velocity: number; moved: number }
-
-const controlBtn = "inline-flex size-11 items-center justify-center rounded-full border-2 border-edge bg-white text-ink shadow-[0_3px_0_var(--color-lift)] active:translate-y-px active:shadow-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-berry";
+const FLY_SPRING = { type: "spring", stiffness: 320, damping: 36 } as const;
+const SNAP_SPRING = { type: "spring", stiffness: 520, damping: 36 } as const;
+const FADE_SECONDS = 0.25;
+const REDUCED_FADE_SECONDS = 0.12;
+const OPEN_GUARD_MS = 400;
 
 /**
- * A loose deck of photo cards (phones). Next flies the top card off (to the back of the deck); Previous brings the card
- * from the back sliding in over the deck. Both run through the same animation, and input is locked while it runs.
- * Dragging the top card makes the cards behind move toward their next places; past about 30% of the width, or on a
- * flick, the swipe commits (always as Next). A tap opens the full-screen view. Reduced motion: a quick fade.
+ * A loose pile of photo prints (phones), built on `motion`. Swipe left for the next photo, right for the previous one;
+ * the card flies off with a tilt, the photo it reveals becomes the top, and the deck loops. The cards behind move toward
+ * their next places as you drag. A tap opens the full-screen view. Arrow keys do the same as swipes.
  */
-export default function PhotoDeck({ photos, title, onOpen }: { photos: GalleryPhoto[]; title: string; onOpen: (index: number) => void }) {
+export default function PhotoDeck(props: { photos: GalleryPhoto[]; title: string; onOpen: (index: number) => void }) {
+  return (
+    <LazyMotion features={loadFeatures} strict>
+      <Deck {...props} />
+    </LazyMotion>
+  );
+}
+
+function Deck({ photos, title, onOpen }: { photos: GalleryPhoto[]; title: string; onOpen: (index: number) => void }) {
   const count = photos.length;
-  const isReduced = useSyncExternalStore(subscribeMotion, prefersReducedMotion, () => false);
+  const isReduced = useReducedMotion() ?? false;
   const [top, setTop] = useState(0);
-  const [animation, setAnimation] = useState<Animation | null>(null);
-  const [dx, setDx] = useState(0);
-  const [isDragging, setIsDragging] = useState(false);
+  // Which neighbour a drag is heading toward: left reveals the next photo, right reveals the previous one.
+  const [side, setSide] = useState<Side>("left");
   const [hasSwiped, setHasSwiped] = useState(false);
-  // The card that just left, so a small deck can fade it back in at the back instead of popping it in.
   const [departed, setDeparted] = useState<{ index: number; epoch: number } | null>(null);
   const [deckWidth, setDeckWidth] = useState(0);
   const deckRef = useRef<HTMLDivElement>(null);
-  const pointer = useRef<Pointer | null>(null);
+  const widthRef = useRef(0);
+  const isBusy = useRef(false);
+  const justOpened = useRef(false);
 
-  // The deck's width (for the 30% rule, the fly-off distance and the drag progress), kept in state so render never reads a ref.
+  const dragX = useMotionValue(0);
+  const topOpacity = useMotionValue(1);
+  const progress = useTransform(dragX, (x) => dragProgress(x, deckWidth));
+  const tilt = useTransform(dragX, (x) => (isReduced ? 0 : dragRotation(x)));
+
   useEffect(() => {
     const el = deckRef.current;
     if (!el) return;
-    const observer = new ResizeObserver(() => setDeckWidth(el.clientWidth));
+    const observer = new ResizeObserver(() => { widthRef.current = el.clientWidth; setDeckWidth(el.clientWidth); });
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
 
-  // "start" lasts two frames so the cards are painted where they are before they move.
-  useEffect(() => {
-    if (animation?.stage !== "start") return;
-    let second = 0;
-    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => setAnimation((a) => (a ? { ...a, stage: "run" } : a))); });
-    return () => { cancelAnimationFrame(first); cancelAnimationFrame(second); };
-  }, [animation]);
+  // After the top changes, the old drag offset is cleared before the next paint and input is unlocked again.
+  useLayoutEffect(() => {
+    dragX.set(0);
+    topOpacity.set(1);
+    isBusy.current = false;
+  }, [top, dragX, topOpacity]);
 
-  // The one place the index changes: when an animation ends.
-  useEffect(() => {
-    if (animation?.stage !== "run") return;
-    const id = setTimeout(() => {
-      if (animation.direction === "next") setDeparted((d) => ({ index: top, epoch: (d?.epoch ?? 0) + 1 }));
-      setTop(targetTop(top, count, animation.direction));
-      setAnimation(null);
-    }, isReduced ? REDUCED_FADE_MS : FLY_OFF_MS);
-    return () => clearTimeout(id);
-  }, [animation, top, count, isReduced]);
+  const openTop = () => {
+    if (justOpened.current) return; // a tap can be reported twice
+    justOpened.current = true;
+    setTimeout(() => { justOpened.current = false; }, OPEN_GUARD_MS);
+    onOpen(top);
+  };
 
-  const locked = isLocked(animation);
-
-  /** Starts Next or Previous. Ignored while another animation runs or when there is nothing to move to. */
-  function go(direction: Direction, flyDirection: 1 | -1 = -1) {
-    if (isLocked(animation) || count < 2) return;
+  /** The one path for every change of photo (a swipe or an arrow key). Input is locked until the card has gone. */
+  async function flyOff(direction: Side) {
+    if (isBusy.current || count < 2) return;
+    isBusy.current = true;
     setHasSwiped(true);
-    setIsDragging(false);
-    setDx(0);
-    setAnimation({ direction, flyDirection, stage: "start" });
+    setSide(direction);
+    if (isReduced) {
+      await animate(topOpacity, 0, { duration: REDUCED_FADE_SECONDS });
+    } else {
+      await Promise.all([
+        animate(dragX, flyOffDistance(direction, widthRef.current), FLY_SPRING),
+        animate(topOpacity, 0, { duration: FADE_SECONDS, ease: "easeIn" }),
+      ]);
+    }
+    setDeparted((d) => ({ index: top, epoch: (d?.epoch ?? 0) + 1 }));
+    setTop(revealIndex(top, count, direction));
+    setSide("left");
   }
 
-  // The top card's own transition eases it back to rest.
-  function springBack() {
-    setIsDragging(false);
-    setDx(0);
+  function onDrag(_: unknown, info: PanInfo) {
+    const next = swipeSide(info.offset.x);
+    if (next) setSide(next);
   }
 
-  function onPointerDown(e: React.PointerEvent) {
-    if (locked) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    pointer.current = { startX: e.clientX, lastX: e.clientX, lastT: e.timeStamp, velocity: 0, moved: 0 };
-  }
-
-  function onPointerMove(e: React.PointerEvent) {
-    const p = pointer.current;
-    if (!p || locked || count < 2) return;
-    const delta = e.clientX - p.startX;
-    const sample = flickVelocity(e.clientX - p.lastX, e.timeStamp - p.lastT);
-    if (sample !== 0) p.velocity = sample;
-    p.lastX = e.clientX;
-    p.lastT = e.timeStamp;
-    p.moved = Math.max(p.moved, Math.abs(delta));
-    if (!isTap(p.moved)) { setIsDragging(true); setDx(delta); }
-  }
-
-  function onPointerUp(e: React.PointerEvent) {
-    const p = pointer.current;
-    pointer.current = null;
-    if (!p || locked) return;
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
-    if (isTap(p.moved)) { setIsDragging(false); setDx(0); onOpen(top); return; }
-    const delta = e.clientX - p.startX;
-    // A swipe either way advances; Previous exists only as the button and the Left arrow.
-    if (shouldCommitSwipe({ dx: delta, width: deckWidth, velocity: p.velocity })) go("next", delta < 0 ? -1 : 1);
-    else springBack();
-  }
-
-  function onPointerCancel() {
-    pointer.current = null;
-    if (isDragging) springBack();
+  function onDragEnd(_: unknown, info: PanInfo) {
+    if (isBusy.current) return;
+    const dx = info.offset.x;
+    if (isTap(Math.abs(dx))) { void animate(dragX, 0, SNAP_SPRING); openTop(); return; }
+    // velocity from motion is px per second; the rule is in px per ms
+    if (shouldCommitSwipe({ dx, width: widthRef.current, velocity: info.velocity.x / 1000 })) void flyOff(dx < 0 ? "left" : "right");
+    else void animate(dragX, 0, SNAP_SPRING);
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "ArrowRight") { e.preventDefault(); go("next"); }
-    else if (e.key === "ArrowLeft") { e.preventDefault(); go("prev"); }
-    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!locked) onOpen(top); }
+    if (e.key === "ArrowLeft") { e.preventDefault(); void flyOff("left"); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); void flyOff("right"); }
+    else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!isBusy.current) openTop(); }
   }
 
-  // ---- Styles ----
-
-  const transformOf = (pose: CardPose, x = 0, extraRotate = 0): string =>
-    `translateX(${x}px) translateY(${pose.y}px) scale(${pose.scale}) rotate(${isReduced ? 0 : pose.rotate + extraRotate}deg)`;
-  const dragged = isDragging ? dragProgress(dx, deckWidth) : 0;
-
-  function styleFor(card: AnimatedCard | { index: number; depth: number }): CSSProperties {
-    if (!("role" in card)) {
-      // Resting (possibly being dragged): the top card follows the finger, the others lean toward their next places.
-      if (card.depth === 0) {
-        return {
-          transform: `translateX(${dx}px) rotate(${isReduced ? 0 : dragRotation(dx)}deg)`, opacity: 1, zIndex: 10,
-          transition: isDragging ? "none" : isReduced ? "none" : `transform ${SPRING_BACK_MS}ms ease-out`,
-        };
-      }
-      const pose = cardPose(card.depth, dragged);
-      return { transform: transformOf(pose), opacity: pose.opacity, zIndex: 10 - card.depth, transition: isDragging || isReduced ? "none" : `transform ${SPRING_BACK_MS}ms ease-out, opacity ${SPRING_BACK_MS}ms ease-out` };
-    }
-
-    const stage = animation?.stage ?? "run";
-    const runTransition = isReduced ? `opacity ${REDUCED_FADE_MS}ms linear` : `transform ${FLY_OFF_MS}ms ease-out, opacity ${FLY_OFF_MS}ms ease-out`;
-    if (card.role === "leaving") {
-      const off = flyOffTransform(animation?.flyDirection ?? -1, deckWidth);
-      if (stage === "start") return { transform: transformOf(cardPose(0)), opacity: 1, zIndex: 20, transition: "none" };
-      return isReduced
-        ? { transform: transformOf(cardPose(0)), opacity: 0, zIndex: 20, transition: runTransition }
-        : { transform: `translateX(${off.x}px) rotate(${off.rotate}deg)`, opacity: 0, zIndex: 20, transition: `transform ${FLY_OFF_MS}ms ease-in, opacity ${FLY_OFF_MS}ms ease-in` };
-    }
-    if (card.role === "returning") {
-      if (stage === "start") {
-        return isReduced
-          ? { transform: transformOf(cardPose(0)), opacity: 0, zIndex: 20, transition: "none" }
-          : { transform: `translateX(${ENTER_FROM.xShare * deckWidth}px) rotate(${ENTER_FROM.rotate}deg)`, opacity: ENTER_FROM.opacity, zIndex: 20, transition: "none" };
-      }
-      return { transform: transformOf(cardPose(0)), opacity: 1, zIndex: 20, transition: runTransition };
-    }
-    // Everyone else moves from the place they were in to the place they are going.
-    const depth = stage === "start" ? card.fromDepth ?? 3 : card.toDepth;
-    const pose = cardPose(depth);
-    return { transform: transformOf(pose), opacity: pose.opacity, zIndex: 10 - Math.min(depth, 3), transition: stage === "start" ? "none" : runTransition };
-  }
-
-  const cards: (AnimatedCard | { index: number; depth: number })[] = animation ? animatedCards(count, top, animation.direction) : visibleCards(count, top);
-  const shownTop = animation ? targetTop(top, count, animation.direction) : top;
-  const label = (i: number) => `Photo ${i + 1} of ${count}, ${title}`;
+  // The resting cards are the next photos in order. Dragging right shows the previous photo behind the top card instead.
+  const resting = visibleCards(count, top);
+  const reveal = count > 1 && side === "right" ? revealIndex(top, count, "right") : null;
+  const cardIds = reveal !== null && !resting.includes(reveal) ? [...resting, reveal] : resting;
   const isStacked = count > 1;
 
   return (
     <div role="region" aria-roledescription="carousel" aria-label={`${title} photos`} className="space-y-2">
-      {/* Room for the peek: 14px at the sides and 28px below, so the tilted edges and the lower cards are never cut off.
-          overflow-clip on this wrapper (not on the page) keeps them from ever widening the page. */}
+      <p className="sr-only" aria-live="polite">{photoAnnouncement(top, count)}</p>
+      {/* Room for the tilted edges (14px at the sides, 28px below); overflow-clip here, not on the page, so they never widen it. */}
       <div className="overflow-clip px-3.5 pb-7 pt-1">
         <div ref={deckRef} tabIndex={0} onKeyDown={onKeyDown}
           aria-label={isStacked ? "Photo deck. Left and right arrow keys change photo, Enter opens it full screen." : "Photo. Enter opens it full screen."}
           className="relative mx-auto aspect-[4/5] w-full max-w-sm select-none rounded-[22px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-berry">
-          {cards.map((card) => {
-            const depth = "role" in card ? card.toDepth : card.depth;
-            const isInteractive = !animation && depth === 0;
-            const isDeparted = departed !== null && departed.index === card.index && count <= 3 && !animation;
+          {cardIds.map((index) => {
+            const depth = index === top ? 0 : resting.includes(index) ? resting.indexOf(index) : 1;
+            const isReveal = index === reveal;
+            const isTop = index === top;
+            const isDeparted = departed !== null && departed.index === index && count <= 3;
             return (
-              <div key={isDeparted ? `${card.index}-${departed.epoch}` : card.index}
-                aria-hidden={isInteractive ? undefined : true}
-                onPointerDown={isInteractive ? onPointerDown : undefined} onPointerMove={isInteractive ? onPointerMove : undefined}
-                onPointerUp={isInteractive ? onPointerUp : undefined} onPointerCancel={isInteractive ? onPointerCancel : undefined}
-                className={`absolute inset-0 rounded-[22px] border-[6px] border-white bg-white shadow-[0_3px_0_var(--color-lift),0_6px_16px_rgba(59,47,58,0.22)] ${isDeparted ? "deck-fade-in" : ""}`}
-                style={{ touchAction: "pan-y", willChange: "transform", ...styleFor(card) }}>
-                <div className="relative size-full overflow-hidden rounded-[16px]">
-                  <Image src={photos[card.index].full} alt={isInteractive ? label(card.index) : ""} fill unoptimized draggable={false}
-                    sizes="(max-width: 768px) 100vw, 400px" className="pointer-events-none object-cover"
-                    {...(depth === 0 ? { priority: true } : depth <= 2 ? { loading: "eager" as const } : {})} />
-                </div>
-              </div>
+              <DeckCard key={isDeparted ? `${index}-${departed.epoch}` : index}
+                photo={photos[index]} label={`Photo ${index + 1} of ${count}, ${title}`}
+                restDepth={isReveal ? 1 : depth}
+                // Cards move toward the place in front of them as the top card is dragged away, except when the previous photo is the one coming.
+                aheadDepth={isTop ? 0 : isReveal ? 0 : side === "left" ? depth - 1 : depth}
+                zIndex={isTop ? 30 : isReveal ? 25 : 20 - depth}
+                fadesFromNothing={isReveal && !resting.includes(index)} fadesIn={hasSwiped && !isTop}
+                isReduced={isReduced} progress={progress}
+                dragProps={isTop ? { x: dragX, rotate: tilt, opacity: topOpacity, onDrag, onDragEnd, onTap: () => { if (!isBusy.current) openTop(); } } : null} />
             );
           })}
         </div>
       </div>
-
       {isStacked && (
-        <>
-          <p aria-hidden={hasSwiped} className={`text-center text-xs font-bold text-muted transition-opacity ${hasSwiped ? "opacity-0" : "opacity-100"}`}>
-            Swipe to see more
-          </p>
-          <div className="flex items-center justify-center gap-3">
-            <button type="button" aria-label="Previous photo" disabled={locked} onClick={() => go("prev")} className={`${controlBtn} disabled:opacity-60`}>
-              <Icon name="chevron" size={20} className="rotate-180" />
-            </button>
-            <div className="flex min-w-24 flex-col items-center gap-1.5">
-              <span aria-live="polite" className="text-[13px] font-extrabold text-muted">{deckCounter(shownTop, count)}</span>
-              <span aria-hidden="true" className="flex flex-wrap justify-center gap-1.5">
-                {photos.map((p, i) => <span key={p.full} className={`size-2 rounded-full ${i === shownTop ? "bg-berry" : "bg-edge"}`} />)}
-              </span>
-            </div>
-            <button type="button" aria-label="Next photo" disabled={locked} onClick={() => go("next")} className={`${controlBtn} disabled:opacity-60`}>
-              <Icon name="chevron" size={20} />
-            </button>
-          </div>
-        </>
+        <p aria-hidden={hasSwiped} className={`text-center text-xs font-bold text-muted transition-opacity ${hasSwiped ? "opacity-0" : "opacity-100"}`}>
+          Swipe to see more
+        </p>
       )}
     </div>
+  );
+}
+
+interface DragProps {
+  x: MotionValue<number>; rotate: MotionValue<number>; opacity: MotionValue<number>;
+  onDrag: (event: unknown, info: PanInfo) => void; onDragEnd: (event: unknown, info: PanInfo) => void; onTap: () => void;
+}
+
+/** One print in the pile: its pose comes from the seeded transform for its depth, and eases toward its next place as the top card is dragged. */
+function DeckCard({ photo, label, restDepth, aheadDepth, zIndex, fadesFromNothing, fadesIn, isReduced, progress, dragProps }: {
+  photo: GalleryPhoto; label: string; restDepth: number; aheadDepth: number; zIndex: number; fadesFromNothing: boolean; fadesIn: boolean;
+  isReduced: boolean; progress: MotionValue<number>; dragProps: DragProps | null;
+}) {
+  const rest = stackTransform(photo.id, restDepth);
+  const ahead = stackTransform(photo.id, aheadDepth);
+  const x = useTransform(progress, [0, 1], [rest.x, ahead.x]);
+  const y = useTransform(progress, [0, 1], [rest.y, ahead.y]);
+  const rotate = useTransform(progress, [0, 1], isReduced ? [0, 0] : [rest.rotate, ahead.rotate]);
+  const scale = useTransform(progress, [0, 1], [rest.scale, ahead.scale]);
+  const opacity = useTransform(progress, [0, 1], [fadesFromNothing ? 0 : rest.opacity, ahead.opacity]);
+  const isTop = dragProps !== null;
+
+  return (
+    <m.div className="absolute inset-0" style={{ zIndex, x, y, rotate, scale, opacity }}>
+      <m.div className="size-full" {...(fadesIn ? { initial: { opacity: 0 }, animate: { opacity: 1 }, transition: { duration: FADE_SECONDS } } : {})}>
+        <m.div
+          drag={isTop ? "x" : false} dragConstraints={{ left: 0, right: 0 }} dragElastic={1} dragMomentum={false}
+          onDrag={dragProps?.onDrag} onDragEnd={dragProps?.onDragEnd} onTap={dragProps?.onTap}
+          style={isTop ? { x: dragProps.x, rotate: dragProps.rotate, opacity: dragProps.opacity } : undefined}
+          aria-hidden={isTop ? undefined : true}
+          className="size-full rounded-[22px] border-[6px] border-white bg-white shadow-[0_4px_0_var(--color-lift),0_6px_16px_rgba(59,47,58,0.22)]">
+          <div className="relative size-full overflow-hidden rounded-[16px]">
+            <Image src={photo.full} alt={isTop ? label : ""} fill unoptimized draggable={false}
+              sizes="(max-width: 768px) 100vw, 400px" className="pointer-events-none object-cover"
+              {...(isTop ? { priority: true } : restDepth <= 1 ? { loading: "eager" as const } : {})} />
+          </div>
+        </m.div>
+      </m.div>
+    </m.div>
   );
 }

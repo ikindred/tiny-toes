@@ -1,10 +1,17 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./icons";
-import PhotoDeck from "./PhotoDeck";
+import dynamic from "next/dynamic";
 import { slideCounter, stepIndex } from "@/lib/photo-stack";
 
-export interface GalleryPhoto { thumb: string; full: string }
+/** `id` is the photo's storage path: stable across reloads, so it seeds the pile's look. */
+export interface GalleryPhoto { id: string; thumb: string; full: string }
+
+// The swipe deck pulls in the animation library, so it loads on demand (and only on the entry page).
+const PhotoDeck = dynamic(() => import("./PhotoDeck"), {
+  ssr: false,
+  loading: () => <div aria-hidden="true" className="mx-auto aspect-[4/5] w-full max-w-sm" />,
+});
 
 /**
  * An entry's photos. From md up: a tidy grid; click opens the lightbox. On phones: a swipeable deck of cards (PhotoDeck)

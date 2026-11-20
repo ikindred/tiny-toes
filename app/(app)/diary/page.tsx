@@ -47,7 +47,7 @@ export default async function Diary({ searchParams }: { searchParams: Promise<{ 
               </span>
               {e.body && <span className="line-clamp-2 block break-words text-[13px] font-semibold leading-snug text-muted">{e.body}</span>}
             </span>
-            <PhotoStack urls={paths.slice(0, STACK_MAX).map((p) => urls[p]).filter(Boolean)} total={paths.length}
+            <PhotoStack urls={paths.slice(0, STACK_MAX).map((p) => urls[p])} seeds={paths.slice(0, STACK_MAX)} total={paths.length}
               label={`${paths.length} ${paths.length === 1 ? "photo" : "photos"}`} />
             <Icon name="chevron" size={20} className="flex-none text-muted" />
           </Link>

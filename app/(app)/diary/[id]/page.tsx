@@ -21,7 +21,7 @@ export default async function EntryPage({ params }: { params: Promise<{ id: stri
 
   const paths = (entry.photo_paths ?? []) as string[];
   const [full, thumbs] = await Promise.all([signUrls(supabase, paths), signThumbnails(supabase, paths, GRID_THUMB_PX)]);
-  const photos = paths.filter((p) => full[p]).map((p) => ({ full: full[p], thumb: thumbs[p] ?? full[p] }));
+  const photos = paths.filter((p) => full[p]).map((p) => ({ id: p, full: full[p], thumb: thumbs[p] ?? full[p] }));
 
   return (
     <div className="space-y-4 md:col-span-2">

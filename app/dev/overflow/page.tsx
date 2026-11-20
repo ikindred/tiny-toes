@@ -69,12 +69,12 @@ export default async function OverflowHarness({ searchParams }: { searchParams: 
       )}
       {view === "diary" && (() => {
         const img = (n: number) => `data:image/svg+xml;utf8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="640" height="480" fill="hsl(${n * 50} 70% 80%)"/></svg>`)}`;
-        const photos = Array.from({ length: 6 }, (_, i) => ({ full: img(i), thumb: img(i) }));
+        const photos = Array.from({ length: 6 }, (_, i) => ({ id: `entry/photo-${i}.jpg`, full: img(i), thumb: img(i) }));
         return (
           <>
             <div className="flex min-h-11 items-center gap-3 rounded-[26px] border-2 border-edge bg-white px-4 py-3.5 md:col-span-2">
               <span className="block min-w-0 flex-1 break-words font-display text-lg font-semibold">A very long diary entry title that keeps going and going</span>
-              <PhotoStack urls={photos.slice(0, 3).map((p) => p.thumb)} total={7} label="7 photos" />
+              <PhotoStack urls={photos.slice(0, 3).map((p) => p.thumb)} seeds={photos.slice(0, 3).map((p) => p.id)} total={7} label="7 photos" />
             </div>
             <div className="md:col-span-2"><EntryGallery photos={photos} title="First smile" /></div>
           </>

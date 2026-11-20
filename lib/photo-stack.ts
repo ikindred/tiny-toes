@@ -1,23 +1,18 @@
 // The little stack of prints on a diary card, and the lightbox's index maths. Pure.
+// The tilts themselves come from stackTransform (lib/stack-transform.ts), shared with the entry deck.
 
 export const STACK_MAX = 3;
 
-export interface StackItem { index: number; rotate: number; x: number; y: number; z: number }
+export interface StackItem { /** which photo (0 is the top print) */ index: number; /** stacking order: higher is in front */ z: number }
 export interface StackLayout { items: StackItem[]; badge: string | null }
-
-// The top print is nearly straight and clear; those behind lean the other way and peek out at the sides.
-const POSES: Record<number, readonly Omit<StackItem, "index" | "z">[]> = {
-  1: [{ rotate: -1.5, x: 0, y: 0 }],
-  2: [{ rotate: 2, x: 6, y: 0 }, { rotate: -7, x: -8, y: 3 }],
-  3: [{ rotate: -2, x: 0, y: 0 }, { rotate: 7, x: 12, y: 3 }, { rotate: -8, x: -12, y: 4 }],
-};
 
 /** Up to three prints, and a "+N" badge for the rest. */
 export function stackLayout(photoCount: number): StackLayout {
   const shown = Math.min(Math.max(photoCount, 0), STACK_MAX);
-  if (shown === 0) return { items: [], badge: null };
-  const items = POSES[shown].map((pose, index) => ({ index, z: shown - index, ...pose }));
-  return { items, badge: photoCount > STACK_MAX ? `+${photoCount - STACK_MAX}` : null };
+  return {
+    items: Array.from({ length: shown }, (_, index) => ({ index, z: shown - index })),
+    badge: photoCount > STACK_MAX ? `+${photoCount - STACK_MAX}` : null,
+  };
 }
 
 // ---- Lightbox ----
