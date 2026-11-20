@@ -78,7 +78,7 @@ async function QuickHistory({ kind, pages, edit }: { kind: QuickKind | null; pag
   return (
     <>
       {days.map((group) => {
-        const counts = formatDayCounts(group.counts);
+        const counts = formatDayCounts(group.counts, group.diaperChanges);
         return (
           <div key={group.day} className="md:col-span-2">
             <Card title={dayHeading(group.day, today)} icon="quick" tone="sky">

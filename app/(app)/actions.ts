@@ -7,6 +7,9 @@ import type { MilkResult, MilkType } from "@/lib/milk";
 import { assertNotFuture } from "@/lib/milk-time";
 import { cacheColumns, deriveBatch, isMilkEventKind, validateNewEvent, type MilkEventKind } from "@/lib/milk-lifecycle";
 import { runAction, type ActionResult } from "@/lib/action-result";
+import {
+  DIAPER_TAGGABLE_KINDS, NOT_TAGGABLE_MESSAGE, diaperChangedFromEditForm, isOneTapKind, parseDiaperToggle,
+} from "@/lib/diaper";
 
 const s = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -205,7 +208,6 @@ export async function addAppointment(f: FormData): Promise<ActionResult> {
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const LOCAL_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
-const QUICK_KINDS = ["pee", "poop", "feed"];
 
 /** Reads a datetime-local value as app-timezone wall-clock time and returns the UTC instant. */
 function localToIso(value: string | null): string {
@@ -268,7 +270,7 @@ export async function addQuickLog(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase, baby } = await requireBaby();
     const kind = s(f, "kind");
-    if (!kind || !QUICK_KINDS.includes(kind)) throw new Error("Invalid log type.");
+    if (!isOneTapKind(kind)) throw new Error("Invalid log type.");
     const { data, error } = await supabase.from("quick_logs")
       .insert({ baby_id: baby.id, kind }).select("id").single();
     must(error);
@@ -281,13 +283,31 @@ export async function addQuickLog(f: FormData): Promise<ActionResult> {
 export async function updateQuickLog(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase } = await requireBaby();
+    const diaperChanged = diaperChangedFromEditForm((name) => s(f, name));
     await updateRowWithPhotos({
       supabase, table: "quick_logs", id: requireId(f),
-      fields: { logged_at: localToIso(s(f, "logged_at")), note: s(f, "note") },
+      // The "changed diaper" tag is only sent by pee and poop rows; for any other row the column is left alone.
+      fields: {
+        logged_at: localToIso(s(f, "logged_at")), note: s(f, "note"),
+        ...(diaperChanged === undefined ? {} : { diaper_changed: diaperChanged }),
+      },
       removed: arr(f, "removed"), added: arr(f, "photos"),
     });
     revalidateQuick();
     redirect(returnToPath(f));
+  });
+}
+
+/** One tap: tags or untags a pee or poop log as "changed diaper". Any other kind is refused. */
+export async function setDiaperChanged(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    const { id, value } = parseDiaperToggle((name) => s(f, name));
+    const { data, error } = await supabase.from("quick_logs").update({ diaper_changed: value })
+      .eq("id", id).in("kind", [...DIAPER_TAGGABLE_KINDS]).select("id");
+    must(error);
+    if (!data?.length) throw new Error(NOT_TAGGABLE_MESSAGE);
+    revalidateQuick();
   });
 }
 

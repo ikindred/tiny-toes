@@ -2,6 +2,8 @@ import GuardedForm from "@/components/GuardedForm";
 import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
 import { fmtLogTime, toLocalInput } from "@/lib/baby";
+import { DIAPER_CHANGE_KIND, isDiaperChange, isDiaperTaggable } from "@/lib/diaper";
+import DiaperChip from "@/components/DiaperChip";
 import { milkStatusLabel, type MilkBatchStatus } from "@/lib/milk-lifecycle";
 import { describeMilk, logSelection, type MilkLog } from "@/lib/milk";
 import { Field, Thumbs, ghostBtn, inputCls } from "@/components/ui";
@@ -22,6 +24,9 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
   const meta = KIND_META[log.kind];
   const photos = log.photo_paths.filter((p) => urls[p]).map((p) => ({ path: p, url: urls[p] }));
   const milk = log.kind === "milk" ? (log as unknown as MilkLog) : null;
+  const isTaggable = isDiaperTaggable(log.kind);
+  // A dry change already shows the diaper as its icon; a tagged pee or poop gets a small one beside its label.
+  const isTagged = isDiaperChange(log) && log.kind !== DIAPER_CHANGE_KIND;
 
   return (
     <li className="space-y-2 rounded-[20px] bg-[#fff9f5] p-3">
@@ -32,6 +37,12 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-extrabold">
             {meta.label} <span className="font-semibold text-muted">· {fmtLogTime(log.logged_at)}</span>
+            {isTagged && (
+              <span className="ml-1.5 inline-flex align-middle text-berry-ink">
+                <Icon name="diaper" size={16} />
+                <span className="sr-only">Diaper changed</span>
+              </span>
+            )}
           </p>
           {milk && (
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-semibold text-muted">
@@ -53,6 +64,7 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
           Delete
         </ConfirmActionButton>
       </div>
+      {isTaggable && <DiaperChip id={log.id} isOn={Boolean(log.diaper_changed)} />}
       {!milk && (
         <details open={editId === log.id}>
           <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-full border-2 border-edge bg-ground px-4 text-[13px] font-bold text-muted">
@@ -67,6 +79,17 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
             <Field label="Note">
               <input name="note" defaultValue={log.note ?? ""} className={inputCls} placeholder="120 mL, runny, rash…" />
             </Field>
+            {isTaggable && (
+              <>
+                <input type="hidden" name="diaper_field" value="1" />
+                <label className="relative inline-block">
+                  <input type="checkbox" name="diaper_changed" defaultChecked={Boolean(log.diaper_changed)} className="peer sr-only" />
+                  <span className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border-2 border-edge bg-white px-4 text-[13px] font-bold text-muted peer-checked:border-berry peer-checked:bg-blush peer-checked:text-berry-ink peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-berry">
+                    <Icon name="diaper" size={16} />Changed diaper
+                  </span>
+                </label>
+              </>
+            )}
             <ExistingPhotos photos={photos} name="removed" />
             <PhotoPicker babyId={babyId} name="photos" />
             <div className="flex gap-2">

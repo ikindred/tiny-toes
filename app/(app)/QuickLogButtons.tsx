@@ -3,13 +3,13 @@ import GuardedForm from "@/components/GuardedForm";
 import QuickLogButton from "@/components/QuickLogButton";
 import MilkSheet from "@/components/MilkSheet";
 import { addQuickLog } from "./actions";
-import { QUICK_KINDS } from "./quickKinds";
+import { ONE_TAP_BUTTONS } from "./quickKinds";
 
 /** The pee / poop / feed one-tap buttons plus the Milk tile. `returnTo` is where logging sends you back to. */
 export default function QuickLogButtons({ babyId, returnTo }: { babyId: string; returnTo: string }) {
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-      {QUICK_KINDS.map((k) => (
+    <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+      {ONE_TAP_BUTTONS.map((k) => (
         <GuardedForm key={k.kind} action={addQuickLog}>
           <input type="hidden" name="kind" value={k.kind} />
           <input type="hidden" name="return_to" value={returnTo} />

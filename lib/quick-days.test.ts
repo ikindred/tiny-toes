@@ -98,3 +98,30 @@ test("quick kind guard and URLs", () => {
   assert.equal(quickHref({ kind: "poop", pages: 2 }), "/quick?kind=poop&pages=2");
   assert.equal(quickHref({ kind: null, pages: 3 }), "/quick?pages=3");
 });
+
+// ---- diaper changes in the daily timeline ----
+
+test("each day counts diaper changes: tagged pee/poop plus dry changes, and untagged logs do not count", () => {
+  const groups = groupLogsByDay([
+    { id: "1", kind: "pee", logged_at: "2026-11-17T01:00:00.000Z", diaper_changed: true },
+    { id: "2", kind: "pee", logged_at: "2026-11-17T02:00:00.000Z", diaper_changed: false },
+    { id: "3", kind: "poop", logged_at: "2026-11-17T03:00:00.000Z", diaper_changed: true },
+    { id: "4", kind: "diaper_change", logged_at: "2026-11-17T04:00:00.000Z" },
+    { id: "5", kind: "feed", logged_at: "2026-11-17T05:00:00.000Z" },
+    { id: "6", kind: "diaper_change", logged_at: "2026-11-18T01:00:00.000Z" },
+  ], manilaDay);
+  assert.deepEqual(groups.map((g) => [g.day, g.diaperChanges]), [["2026-11-18", 1], ["2026-11-17", 3]]);
+});
+
+test("a dry change is not counted as a pee, a poop or a feed, only as a diaper change", () => {
+  const [group] = groupLogsByDay([{ id: "1", kind: "diaper_change", logged_at: "2026-11-17T01:00:00.000Z" }], manilaDay);
+  assert.deepEqual(group.counts, {});
+  assert.equal(formatDayCounts(group.counts, group.diaperChanges), "1 diaper change");
+});
+
+test("the day summary appends diaper changes last, with the right plural", () => {
+  assert.equal(formatDayCounts({ feed: 3, pee: 5, poop: 2 }, 4), "3 feeds · 5 pees · 2 poops · 4 diaper changes");
+  assert.equal(formatDayCounts({ pee: 1 }, 1), "1 pee · 1 diaper change");
+  assert.equal(formatDayCounts({ pee: 2 }, 0), "2 pees");
+  assert.equal(formatDayCounts({}, 0), "");
+});

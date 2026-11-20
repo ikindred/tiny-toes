@@ -30,6 +30,8 @@ export const windowStartYmd = (today: string, pages: number): string => addDays(
 /** UTC instant at which a local calendar day starts, given the zone's fixed UTC offset ("+08:00"). */
 export const startOfDayIso = (ymd: string, utcOffset: string): string => new Date(`${ymd}T00:00:00${utcOffset}`).toISOString();
 
+import { countDiaperChanges } from "./diaper.ts";
+
 export type KindCounts = Partial<Record<QuickKind, number>>;
 
 export interface DayGroup<T> {
@@ -37,6 +39,8 @@ export interface DayGroup<T> {
   day: string;
   logs: T[];
   counts: KindCounts;
+  /** Diaper changes that day: tagged pee/poop plus dry changes (see lib/diaper.ts) */
+  diaperChanges: number;
 }
 
 const countKinds = (logs: readonly { kind: string }[]): KindCounts =>
@@ -45,7 +49,7 @@ const countKinds = (logs: readonly { kind: string }[]): KindCounts =>
   ), {});
 
 /** Groups logs by local day, newest day first; rows keep their input order within a day. */
-export function groupLogsByDay<T extends { kind: string; logged_at: string }>(
+export function groupLogsByDay<T extends { kind: string; logged_at: string; diaper_changed?: boolean | null }>(
   logs: readonly T[], dayOf: (loggedAt: string) => string,
 ): DayGroup<T>[] {
   const byDay = new Map<string, T[]>();
@@ -55,7 +59,7 @@ export function groupLogsByDay<T extends { kind: string; logged_at: string }>(
   }
   return [...byDay.entries()]
     .sort(([a], [b]) => b.localeCompare(a))
-    .map(([day, dayLogs]) => ({ day, logs: dayLogs, counts: countKinds(dayLogs) }));
+    .map(([day, dayLogs]) => ({ day, logs: dayLogs, counts: countKinds(dayLogs), diaperChanges: countDiaperChanges(dayLogs) }));
 }
 
 /** "Today", "Yesterday", then "Tue, Nov 17" (with the year when it isn't the current one). */
@@ -72,15 +76,16 @@ const COUNT_LABEL: Record<QuickKind, readonly [string, string]> = {
   feed: ["feed", "feeds"], pee: ["pee", "pees"], poop: ["poop", "poops"], milk: ["milk note", "milk notes"],
 };
 
-/** "3 feeds · 5 pees · 2 poops"; kinds with no logs are left out. */
-export function formatDayCounts(counts: KindCounts): string {
-  return QUICK_KIND_ORDER
+/** "3 feeds · 5 pees · 2 poops · 4 diaper changes"; kinds with no logs are left out. */
+export function formatDayCounts(counts: KindCounts, diaperChanges = 0): string {
+  const kindParts = QUICK_KIND_ORDER
     .filter((kind) => (counts[kind] ?? 0) > 0)
     .map((kind) => {
       const count = counts[kind] ?? 0;
       return `${count} ${COUNT_LABEL[kind][count === 1 ? 0 : 1]}`;
-    })
-    .join(" · ");
+    });
+  const diaperPart = diaperChanges > 0 ? [`${diaperChanges} diaper ${diaperChanges === 1 ? "change" : "changes"}`] : [];
+  return [...kindParts, ...diaperPart].join(" · ");
 }
 
 /** /quick with only the non-default filters in the query string. */
