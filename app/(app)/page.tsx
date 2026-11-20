@@ -6,6 +6,8 @@ import { requireBaby, todayStr, nowHHMM } from "@/lib/baby";
 import { Card, ghostBtn, fmtDate, KindDot, type Kind } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CardSkeleton } from "@/components/Skeletons";
+import { needsTime, usableTimes } from "@/lib/med-schedule";
+import { formatDoseTime } from "@/lib/notifications/windows";
 import { logDose } from "./actions";
 import QuickLogCard from "./QuickLogCard";
 import MilkWatchCard from "./MilkWatchCard";
@@ -28,27 +30,39 @@ async function TodayDetails() {
   ]);
 
   const given = new Set((logs.data ?? []).map((l) => `${l.medication_id}|${l.scheduled_time}`));
+  // Times are read defensively: a legacy value like "1" gives no doses here (the medication gets a "Set a time" prompt).
   const doses = (meds.data ?? []).flatMap((m) =>
-    (m.times as string[]).map((t) => ({ m, t, done: given.has(`${m.id}|${t}`) }))
+    usableTimes(m.times).map((t) => ({ m, t, done: given.has(`${m.id}|${t}`) }))
   ).sort((a, b) => a.t.localeCompare(b.t));
+  const needTime = (meds.data ?? []).filter((m) => needsTime(m.times));
+  // The next dose still to give: the first undone one that isn't past due.
+  const next = doses.find((d) => !d.done && d.t >= now);
   const m = latest.data?.[0];
 
   return (
     <>
       <Card title="Medications today" icon="pill" tone="mint">
+        {needTime.map((m) => (
+          <Link key={m.id} href={`/health/medications/${m.id}/edit`}
+            className="flex min-h-11 items-center gap-2 rounded-2xl bg-butter px-3.5 text-[13px] font-extrabold text-[#6b4a00]">
+            <Icon name="info" size={18} className="flex-none" />Set a time for {m.name}
+          </Link>
+        ))}
         {doses.length === 0 ? <p className="text-sm font-semibold text-muted">Nothing scheduled.</p> : (
           <ul className="space-y-2">
             {doses.map(({ m, t, done }) => {
               const overdue = !done && t < now;
+              const isNext = next !== undefined && next.m.id === m.id && next.t === t;
               return (
                 <li key={m.id + t}
-                  className={`flex items-center justify-between gap-2 rounded-[20px] py-2 pl-3.5 pr-2 ${done ? "bg-stone-100" : overdue ? "bg-blush" : "bg-[#fff9f5]"}`}>
+                  className={`flex items-center justify-between gap-2 rounded-[20px] py-2 pl-3.5 pr-2 ${done ? "bg-stone-100" : overdue ? "bg-blush" : isNext ? "border-2 border-teal bg-mint" : "bg-[#fff9f5]"}`}>
                   <div>
                     <p className={`text-sm font-extrabold ${done ? "text-stone-500 line-through" : ""}`}>
                       {m.name} {m.dose && <span className="font-semibold text-muted">· {m.dose}</span>}
                     </p>
-                    <p className={`text-xs ${overdue ? "font-extrabold text-alert" : "font-semibold text-muted"}`}>
-                      {t}{done ? " · given" : overdue ? " · overdue" : ""}
+                    <p className={`text-xs ${overdue ? "font-extrabold text-alert" : isNext ? "font-extrabold text-teal" : "font-semibold text-muted"}`}>
+                      <span className="mr-1 inline-flex rounded-full bg-white px-2 py-0.5 font-extrabold">{formatDoseTime(t)}</span>
+                      {done ? "given" : overdue ? "overdue" : isNext ? "next up" : ""}
                     </p>
                   </div>
                   <GuardedForm action={logDose}>

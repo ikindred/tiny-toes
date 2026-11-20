@@ -52,7 +52,7 @@ export function createNotifyDeps(appUrl: string): NotifyDeps {
         admin.from("babies").select("name,birth_date").eq("id", babyId).maybeSingle(),
         admin.from("appointments").select("id,title,starts_at,location").eq("baby_id", babyId)
           .gt("starts_at", window.from.toISOString()).lte("starts_at", horizon),
-        admin.from("medications").select("id,name,dose,times,start_date,end_date,active").eq("baby_id", babyId).eq("active", true),
+        admin.from("medications").select("*").eq("baby_id", babyId).eq("active", true),
         admin.from("med_logs").select("medication_id,scheduled_for,scheduled_time").eq("baby_id", babyId)
           .gte("scheduled_for", localDateOf(new Date(window.from.getTime() - DOSE_DATE_PADDING_MS), TZ_OFFSET))
           .lte("scheduled_for", localDateOf(new Date(window.to.getTime() + DOSE_DATE_PADDING_MS), TZ_OFFSET)),

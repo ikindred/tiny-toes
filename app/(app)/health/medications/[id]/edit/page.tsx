@@ -5,6 +5,8 @@ import { notFound } from "next/navigation";
 import { requireBaby, signUrls } from "@/lib/baby";
 import { Card, Field, ghostBtn, inputCls } from "@/components/ui";
 import PhotoPicker from "@/components/PhotoPicker";
+import MedicationScheduleFields from "@/components/MedicationScheduleFields";
+import { FREQUENCY_DEFAULTS, needsTime, parseStoredTimes } from "@/lib/med-schedule";
 import ExistingPhotos from "@/components/ExistingPhotos";
 import { updateMedication } from "../../../../actions";
 
@@ -26,9 +28,10 @@ export default async function EditMedication({ params }: { params: Promise<{ id:
             <Field label="Name"><input name="name" required defaultValue={med.name} className={inputCls} /></Field>
             <Field label="Dose"><input name="dose" defaultValue={med.dose ?? ""} className={inputCls} placeholder="2.5 mL" /></Field>
           </div>
-          <Field label="Times daily (24h, comma-separated)">
-            <input name="times" defaultValue={(med.times as string[]).join(", ")} className={inputCls} placeholder="08:00, 20:00" />
-          </Field>
+          <Field label="Notes"><input name="notes" defaultValue={med.notes ?? ""} className={inputCls} placeholder="With food, shake well…" /></Field>
+          <MedicationScheduleFields
+            initialTimes={needsTime(med.times) && parseStoredTimes(med.times).times.length === 0 ? [...FREQUENCY_DEFAULTS.once] : parseStoredTimes(med.times).times}
+            initialStart={med.start_date} initialEnd={med.end_date} initialEmail={med.email_reminder !== false} needsTime={needsTime(med.times)} />
           <ExistingPhotos photos={photos} name="removed" />
           <PhotoPicker babyId={baby.id} name="photos" label="Add a photo (bottle, tube…)" />
           <div className="flex gap-2">

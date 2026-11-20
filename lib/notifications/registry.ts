@@ -8,6 +8,7 @@ import {
 } from "./windows.ts";
 import { birthdayAgeText, birthdayDueAt, birthdayHeadline } from "./birthdays.ts";
 import { isMilkExpiringNow } from "./milk-expiring.ts";
+import { reminderSchedule } from "../med-schedule.ts";
 import {
   EXPIRED_MESSAGE, MILK_GUIDANCE_NOTE, describeMilk, warningLines,
   type MilkLocation, type MilkState, type MilkThawMethod, type MilkType,
@@ -16,6 +17,9 @@ import {
 export interface AppointmentRow { id: string; title: string; starts_at: string; location: string | null }
 export interface MedicationRow {
   id: string; name: string; dose: string | null; times: string[]; start_date: string; end_date: string | null; active: boolean;
+  /** The per-medication "Email me a reminder" switch; rows from before it existed count as on */
+  email_reminder?: boolean | null;
+  notes?: string | null;
 }
 
 /** An open milk quick-log as the expiring-milk kind needs it. */
@@ -91,8 +95,8 @@ function brandedEmail(env: RenderEnv, options: {
   return { subject: options.subject, html, text };
 }
 
-const medicationSchedule = (med: MedicationRow) =>
-  ({ times: med.times, startDate: med.start_date, endDate: med.end_date, isActive: med.active });
+/** Reminders and missed-dose alerts follow the same schedule: readable times, active, not ended, emails switched on. */
+const medicationSchedule = (med: MedicationRow) => reminderSchedule(med);
 
 // ---- 1. appointment_reminder ----
 
@@ -146,20 +150,21 @@ const medicationDueKind: NotificationKind = {
         }
         items.push({
           kind: "medication_due", refId: med.id, scheduledFor: dose.at, dueAt: dose.at,
-          payload: { name: med.name, dose: med.dose, time: dose.time },
+          payload: { name: med.name, dose: med.dose, time: dose.time, notes: med.notes ?? null },
         });
       }
     }
     return { items, skipped };
   },
   render(item, env) {
-    const { name, dose, time } = item.payload as { name: string; dose: string | null; time: string };
+    const { name, dose, time, notes } = item.payload as { name: string; dose: string | null; time: string; notes?: string | null };
     return brandedEmail(env, {
       subject: `${env.babyName}: ${name} is due at ${formatDoseTime(time)}`,
       title: `Time for ${name}`,
       paragraphs: [
         `It's time for ${env.babyName}'s ${name}${dose ? ` (${dose})` : ""}.`,
         `Scheduled for ${formatDoseTime(time)}. Open Today and tap Given once it's done.`,
+        ...(notes ? [`Note: ${notes}`] : []),
       ],
       ctaLabel: "Open Today", path: "/",
     });

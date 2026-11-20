@@ -10,6 +10,7 @@ import { runAction, type ActionResult } from "@/lib/action-result";
 import { parseFeedMilkForm, type FeedMilkOption } from "@/lib/feed-milk";
 import { listFeedMilkOptions, loadMilkHistory, checkMilkLinksBeforeDelete, saveFeedMilk } from "@/lib/feed-milk-server";
 import { diaperChangedFromEditForm } from "@/lib/diaper";
+import { parseMedicationSchedule } from "@/lib/med-schedule";
 
 const s = (f: FormData, k: string) => {
   const v = f.get(k);
@@ -24,8 +25,6 @@ const arr = (f: FormData, k: string): string[] => {
   catch { return []; }
 };
 const must = (err: { message: string } | null) => { if (err) throw new Error(err.message); };
-const parseTimes = (f: FormData) =>
-  (s(f, "times") || "").split(",").map((t) => t.trim()).filter((t) => /^\d{2}:\d{2}$/.test(t)).sort();
 
 export async function addEntry(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
@@ -154,10 +153,11 @@ export async function addDoctorNote(f: FormData): Promise<ActionResult> {
 export async function addMedication(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase, baby } = await requireBaby();
-    const name = s(f, "name"); if (!name) return;
+    const name = s(f, "name");
+    if (!name) throw new Error("Name is required.");
+    const schedule = parseMedicationSchedule((field) => s(f, field));
     must((await supabase.from("medications").insert({
-      baby_id: baby.id, name, dose: s(f, "dose"), times: parseTimes(f),
-      start_date: s(f, "start_date") || undefined, end_date: s(f, "end_date"), notes: s(f, "notes"),
+      baby_id: baby.id, name, dose: s(f, "dose"), notes: s(f, "notes"), ...schedule,
       photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
     })).error);
     revalidatePath("/health"); revalidatePath("/");
@@ -229,9 +229,10 @@ export async function updateMedication(f: FormData): Promise<ActionResult> {
     const id = requireId(f);
     const name = s(f, "name");
     if (!name) throw new Error("Name is required.");
+    const schedule = parseMedicationSchedule((field) => s(f, field));
     await updateRowWithPhotos({
       supabase, table: "medications", id,
-      fields: { name, dose: s(f, "dose"), times: parseTimes(f) },
+      fields: { name, dose: s(f, "dose"), notes: s(f, "notes"), ...schedule },
       removed: arr(f, "removed"), added: arr(f, "photos"),
     });
     revalidatePath("/health"); revalidatePath("/");
