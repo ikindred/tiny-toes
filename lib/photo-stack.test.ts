@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slideCounter, slideFromScroll, stackLayout, stepIndex, clampIndex } from "./photo-stack.ts";
+import { slideCounter, stackLayout, stepIndex, clampIndex } from "./photo-stack.ts";
 import {
   MAX_PHOTOS_PER_ENTRY, canAddPhoto, checkPhotoTotal, photoCounterText, planSelection,
 } from "./photo-limit.ts";
@@ -62,15 +62,10 @@ test("the stack shows one, two or three prints with the top one clear, and a +N 
 
 // ---- carousel ----
 
-test("the counter and slide index follow the swipe, clamped to the photos", () => {
+test("the lightbox counter is clamped to the photos", () => {
   assert.equal(slideCounter(1, 6), "2 / 6");
   assert.equal(slideCounter(0, 1), "1 / 1");
   assert.equal(slideCounter(99, 6), "6 / 6");
-  assert.equal(slideFromScroll(0, 320, 6), 0);
-  assert.equal(slideFromScroll(330, 320, 6), 1, "nearest slide while still settling");
-  assert.equal(slideFromScroll(2 * 320, 320, 6), 2);
-  assert.equal(slideFromScroll(10_000, 320, 6), 5);
-  assert.equal(slideFromScroll(100, 0, 6), 0, "no width yet");
   assert.equal(clampIndex(-3, 4), 0);
   assert.equal(clampIndex(0, 0), 0);
 });

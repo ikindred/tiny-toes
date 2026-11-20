@@ -1,45 +1,24 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
 import { Icon } from "./icons";
-import { slideCounter, slideFromScroll, stepIndex } from "@/lib/photo-stack";
+import PhotoDeck from "./PhotoDeck";
+import { slideCounter, stepIndex } from "@/lib/photo-stack";
 
 export interface GalleryPhoto { thumb: string; full: string }
 
 /**
- * An entry's photos. From md up: a tidy grid; click opens the lightbox. On phones: one photo at a time in a swipeable
- * carousel (scroll-snap) with a counter and dots, and a tap opens the full-screen view. The alt text is the entry's title.
+ * An entry's photos. From md up: a tidy grid; click opens the lightbox. On phones: a swipeable deck of cards (PhotoDeck)
+ * whose tap opens the full-screen view. The alt text is the entry's title.
  */
 export default function EntryGallery({ photos, title }: { photos: GalleryPhoto[]; title: string }) {
   const [openIndex, setOpenIndex] = useState<number | null>(null);
-  const [slide, setSlide] = useState(0);
-  const trackRef = useRef<HTMLDivElement>(null);
   const alt = (i: number) => `${title}, photo ${i + 1} of ${photos.length}`;
   if (!photos.length) return null;
 
   return (
     <div className="space-y-2">
-      {/* Phones: swipe carousel */}
-      <div className="md:hidden" role="region" aria-roledescription="carousel" aria-label={`${title} photos`}>
-        <div ref={trackRef} tabIndex={0}
-          onScroll={(e) => { const el = e.currentTarget; setSlide(slideFromScroll(el.scrollLeft, el.clientWidth, photos.length)); }}
-          className="flex snap-x snap-mandatory overflow-x-auto rounded-[22px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {photos.map((p, i) => (
-            <button key={p.full} type="button" onClick={() => setOpenIndex(i)} aria-label={`Open ${alt(i)} full screen`}
-              className="aspect-[4/3] w-full flex-none snap-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={p.full} alt={alt(i)} loading={i === 0 ? "eager" : "lazy"} decoding="async" className="size-full object-cover" />
-            </button>
-          ))}
-        </div>
-        {photos.length > 1 && (
-          <div className="flex items-center justify-center gap-3 pt-2">
-            <span aria-live="polite" className="text-[13px] font-extrabold text-muted">{slideCounter(slide, photos.length)}</span>
-            <span aria-hidden="true" className="flex gap-1.5">
-              {photos.map((p, i) => <span key={p.full} className={`size-2 rounded-full ${i === slide ? "bg-berry" : "bg-edge"}`} />)}
-            </span>
-          </div>
-        )}
-      </div>
+      {/* Phones: a swipeable deck of cards */}
+      <div className="md:hidden"><PhotoDeck photos={photos} title={title} onOpen={setOpenIndex} /></div>
 
       {/* Desktop: grid */}
       <ul className="hidden grid-cols-3 gap-3 md:grid lg:grid-cols-4">
