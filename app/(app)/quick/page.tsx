@@ -13,6 +13,9 @@ import ShowOlderLink from "@/components/ShowOlderLink";
 import QuickLogButtons from "../QuickLogButtons";
 import QuickLogRow from "../QuickLogRow";
 import MilkWatchCard from "../MilkWatchCard";
+import SleepCard from "../SleepCard";
+import SleepRow, { type SleepHistoryItem } from "../SleepRow";
+import { dailySleepTotals, formatSleepDuration } from "@/lib/sleep";
 import { fetchLastLogged } from "../quickLast";
 import type { QuickLogRecord } from "../quickKinds";
 
@@ -41,6 +44,11 @@ async function LogNowCard() {
   );
 }
 
+async function SleepSection() {
+  const { supabase, baby } = await requireBaby();
+  return <SleepCard supabase={supabase} baby={baby} />;
+}
+
 async function MilkSection() {
   const { supabase, baby } = await requireBaby();
   return (
@@ -66,11 +74,23 @@ async function QuickHistory({ kind, pages, edit }: { kind: QuickKind | null; pag
     history = history.eq("kind", kind);
     older = older.eq("kind", kind);
   }
-  const [historyRes, olderRes] = await Promise.all([history, older]);
+  // Sleep sessions join the timeline when no type filter is chosen.
+  const sleepQuery = kind
+    ? Promise.resolve({ data: [] as { id: string; started_at: string; ended_at: string | null; note: string | null }[] })
+    : supabase.from("sleep_sessions").select("id,started_at,ended_at,note").eq("baby_id", baby.id)
+      .gte("started_at", windowStartIso).order("started_at", { ascending: false });
+  const [historyRes, olderRes, sleepRes] = await Promise.all([history, older, sleepQuery]);
 
-  const logs = (historyRes.data ?? []) as QuickLogRecord[];
+  const sleepItems: SleepHistoryItem[] = (sleepRes.data ?? []).map((s) => ({
+    id: s.id, kind: "sleep", logged_at: s.started_at, started_at: s.started_at, ended_at: s.ended_at, note: s.note,
+  }));
+  const logs = ((historyRes.data ?? []) as QuickLogRecord[]);
   const urls = await signUrls(supabase, logs.flatMap((l) => l.photo_paths));
-  const days = groupLogsByDay(logs, (loggedAt) => dateInZone(new Date(loggedAt), TZ));
+  const merged = [...logs, ...sleepItems].sort((a, b) => new Date(b.logged_at).getTime() - new Date(a.logged_at).getTime());
+  const days = groupLogsByDay(merged, (loggedAt) => dateInZone(new Date(loggedAt), TZ));
+  const sleepByDay = new Map(
+    dailySleepTotals(sleepItems, days.map((g) => g.day), TZ_OFFSET, new Date()).map((t) => [t.day, t.minutes]),
+  );
   const hasOlder = (olderRes.data?.length ?? 0) > 0 && pages < MAX_PAGES;
   // Edits and deletes come back to the same filter and page; logging a new note clears the filter (see addQuickLog).
   const returnTo = quickHref({ kind, pages });
@@ -78,14 +98,20 @@ async function QuickHistory({ kind, pages, edit }: { kind: QuickKind | null; pag
   return (
     <>
       {days.map((group) => {
-        const counts = formatDayCounts(group.counts, group.diaperChanges);
+        const sleepMinutes = sleepByDay.get(group.day) ?? 0;
+        const counts = [
+          formatDayCounts(group.counts, group.diaperChanges),
+          sleepMinutes > 0 ? `Slept ${formatSleepDuration(sleepMinutes * 60_000)}` : "",
+        ].filter(Boolean).join(" · ");
         return (
           <div key={group.day} className="md:col-span-2">
             <Card title={dayHeading(group.day, today)} icon="quick" tone="sky">
               {counts && <p className="text-[13px] font-bold text-muted">{counts}</p>}
               <ul className="space-y-2">
                 {group.logs.map((l) => (
-                  <QuickLogRow key={l.id} log={l} urls={urls} babyId={baby.id} editId={edit} returnTo={returnTo} />
+                  l.kind === "sleep"
+                    ? <SleepRow key={l.id} session={l as SleepHistoryItem} />
+                    : <QuickLogRow key={l.id} log={l as QuickLogRecord} urls={urls} babyId={baby.id} editId={edit} returnTo={returnTo} />
                 ))}
               </ul>
             </Card>
@@ -123,6 +149,9 @@ export default async function QuickNotes({ searchParams }: {
     <>
       <Suspense fallback={<CardSkeleton icon="quick" rows={3} wide />}><LogNowCard /></Suspense>
       <Suspense fallback={<CardSkeleton icon="milk" rows={1} wide />}><MilkSection /></Suspense>
+      <div className="md:col-span-2">
+        <Suspense fallback={<CardSkeleton icon="moon" rows={1} />}><SleepSection /></Suspense>
+      </div>
 
       <nav aria-label="Filter by type" className="flex gap-2 overflow-x-auto pb-1 md:col-span-2">
         {FILTERS.map((f) => (

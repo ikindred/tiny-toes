@@ -9,6 +9,7 @@ import { CardSkeleton } from "@/components/Skeletons";
 import { logDose } from "./actions";
 import QuickLogCard from "./QuickLogCard";
 import MilkWatchCard from "./MilkWatchCard";
+import SleepCard from "./SleepCard";
 
 /** Medications, appointments, latest measurement and recent diary: the Today cards that need their own queries. */
 async function TodayDetails() {
@@ -112,6 +113,11 @@ async function MilkSection() {
   return <MilkWatchCard supabase={supabase} baby={baby} />;
 }
 
+async function SleepSection() {
+  const { supabase, baby } = await requireBaby();
+  return <SleepCard supabase={supabase} baby={baby} />;
+}
+
 /**
  * The page returns at once and each section loads in its own Suspense boundary, so their queries start together
  * (the baby is already resolved and shared with the layout) instead of one section waiting on another.
@@ -125,6 +131,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       </div>
       <div className="md:col-span-2">
         <Suspense fallback={<CardSkeleton icon="milk" rows={1} />}><MilkSection /></Suspense>
+      </div>
+      <div className="md:col-span-2">
+        <Suspense fallback={<CardSkeleton icon="moon" rows={1} />}><SleepSection /></Suspense>
       </div>
       <Suspense fallback={<>
         <CardSkeleton icon="pill" rows={2} /><CardSkeleton icon="cal" rows={2} />
