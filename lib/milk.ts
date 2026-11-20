@@ -220,7 +220,7 @@ export const warningLines = (selection: MilkSelection): WarningLine[] =>
   milkWarnings(selection).map(({ id, severity, message }) => ({ id, severity, message }));
 
 export const EXPIRED_MESSAGE = "Discard now. Don't refrigerate or refreeze.";
-export const FREEZER_PAST_BEST_MESSAGE = `Past ${BREAST_FREEZER_BEST_MONTHS} months, check before using`;
+export const FREEZER_PAST_BEST_MESSAGE = "Past best quality, check before using";
 export const MILK_GUIDANCE_NOTE =
   "Based on CDC and AAP guidance for healthy full-term babies; advisory items are conservative advice, not official rules. Check with your pediatrician.";
 
@@ -278,6 +278,8 @@ export interface MilkLog {
   milk_state: MilkState;
   milk_location: MilkLocation | null;
   milk_thaw_method: MilkThawMethod | null;
+  /** Cached lifecycle status; milk_events is the source of truth */
+  milk_status: string | null;
   discard_by: string;
   milk_closed_at: string | null;
   milk_closed_reason: "finished" | "discarded" | null;

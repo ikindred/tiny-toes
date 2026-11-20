@@ -3,8 +3,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireBabyFresh as requireBaby, TZ_OFFSET } from "@/lib/baby";
 import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
-import { computeDiscardBy, parseMilkSelection, type MilkResult } from "@/lib/milk";
+import type { MilkResult, MilkType } from "@/lib/milk";
 import { assertNotFuture } from "@/lib/milk-time";
+import { cacheColumns, deriveBatch, isMilkEventKind, validateNewEvent, type MilkEventKind } from "@/lib/milk-lifecycle";
 import { runAction, type ActionResult } from "@/lib/action-result";
 
 const s = (f: FormData, k: string) => {
@@ -299,35 +300,48 @@ export async function deleteQuickLog(f: FormData): Promise<ActionResult> {
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
 
-/** Validated milk columns, with discard_by computed here (never trusted from the client). */
-function milkFields(f: FormData) {
-  const selection = parseMilkSelection({
-    type: s(f, "milk_type"), state: s(f, "milk_state"), location: s(f, "milk_location"),
-    thawMethod: s(f, "milk_thaw_method"),
-  });
-  const loggedAt = localToIso(s(f, "logged_at"));
-  // Never trust the client's date: a "time pumped" in the future would push discard-by days out.
-  assertNotFuture(new Date(loggedAt), new Date());
-  return {
-    milk_type: selection.type, milk_state: selection.state, milk_location: selection.location,
-    milk_thaw_method: selection.thawMethod ?? null,
-    logged_at: loggedAt,
-    discard_by: computeDiscardBy({ ...selection, clockStart: new Date(loggedAt), utcOffset: TZ_OFFSET }).toISOString(),
-    note: s(f, "note"),
-  };
-}
-
 // The milk actions return { error } instead of throwing so the message survives production error masking.
 // requireBaby() stays outside each try block because it signals redirects by throwing.
 
+const MILK_RPC_ERRORS: Record<string, string> = {
+  milk_changed: "This milk was just updated somewhere else. Reload and try again.",
+  milk_not_found: "This milk note no longer exists.",
+  milk_not_allowed: "You can't add milk for this baby.",
+  milk_cannot_undo_first: "The first step can't be undone. Delete the entry instead.",
+};
+
+/** A readable message for a failed milk function call; database details never reach the screen. */
+function milkRpcMessage(error: { message: string }): string {
+  const code = Object.keys(MILK_RPC_ERRORS).find((c) => error.message.includes(c));
+  return code ? MILK_RPC_ERRORS[code] : "Couldn't update this milk note. Please try again.";
+}
+
+const MILK_START_LOCATIONS = ["room", "fridge", "freezer"] as const;
+
+/** Creates a batch: a pumped step at the given time, plus a move step when it starts in the fridge or freezer. */
 export async function addMilkLog(f: FormData): Promise<MilkResult> {
   const { supabase, baby } = await requireBaby();
   try {
-    const { error } = await supabase.from("quick_logs").insert({
-      baby_id: baby.id, kind: "milk", ...milkFields(f),
-      photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
+    const type = s(f, "milk_type");
+    if (type !== "breast" && type !== "formula") throw new Error("Choose breast milk or formula.");
+    const location = s(f, "milk_location") ?? "room";
+    if (!(MILK_START_LOCATIONS as readonly string[]).includes(location)) throw new Error("Choose where the milk is kept.");
+
+    const loggedAt = new Date(localToIso(s(f, "logged_at")));
+    // Never trust the client's date: a "time pumped" in the future would push discard-by days out.
+    assertNotFuture(loggedAt, new Date());
+
+    const kinds: MilkEventKind[] = ["pumped", ...(location === "fridge" ? ["moved_fridge" as const] : location === "freezer" ? ["moved_freezer" as const] : [])];
+    const events = kinds.map((kind) => ({ kind, at: loggedAt }));
+    const batch = deriveBatch(type, events, TZ_OFFSET); // throws if the rules reject it (e.g. formula in the freezer)
+
+    const { error } = await supabase.rpc("milk_create_batch", {
+      p_baby: baby.id, p_type: type, p_logged_at: loggedAt.toISOString(), p_note: s(f, "note"),
+      p_photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
+      p_events: events.map((e) => ({ kind: e.kind, at: e.at.toISOString() })),
+      p_cache: cacheColumns(batch),
     });
-    must(error);
+    if (error) throw new Error(milkRpcMessage(error));
     revalidateQuick();
     return { ok: true };
   } catch (e) {
@@ -335,13 +349,44 @@ export async function addMilkLog(f: FormData): Promise<MilkResult> {
   }
 }
 
-export async function updateMilkLog(f: FormData): Promise<MilkResult> {
+/** A batch's type and its live (non-voided) events in order, each with its id. */
+async function loadMilkHistory(supabase: Awaited<ReturnType<typeof requireBaby>>["supabase"], milkId: string) {
+  const [batch, rows] = await Promise.all([
+    supabase.from("quick_logs").select("milk_type").eq("id", milkId).eq("kind", "milk").maybeSingle(),
+    supabase.from("milk_events").select("id,kind,at").eq("milk_id", milkId).is("voided_at", null)
+      .order("at", { ascending: true }).order("seq", { ascending: true }),
+  ]);
+  must(batch.error); must(rows.error);
+  const type = batch.data?.milk_type;
+  if (type !== "breast" && type !== "formula") throw new Error("This milk note no longer exists.");
+  const events = (rows.data ?? []).map((row) => {
+    if (!isMilkEventKind(row.kind)) throw new Error("This milk note has an unknown step.");
+    return { id: row.id as string, kind: row.kind, at: new Date(row.at as string) };
+  });
+  return { type: type as MilkType, events };
+}
+
+/**
+ * Appends a step (Move to fridge, Freeze, Thaw, Warm, Leftover, Finished, Discarded). The time defaults to now and
+ * may be an earlier time; the rules module decides whether it is allowed and what the new discard-by is.
+ */
+export async function addMilkEvent(f: FormData): Promise<MilkResult> {
   const { supabase } = await requireBaby();
   try {
-    await updateRowWithPhotos({
-      supabase, table: "quick_logs", id: requireId(f), fields: milkFields(f),
-      removed: arr(f, "removed"), added: arr(f, "photos"),
+    const id = requireId(f);
+    const kind = s(f, "kind");
+    if (!isMilkEventKind(kind) || kind === "pumped") throw new Error("Choose a valid step.");
+    const now = new Date();
+    const at = s(f, "at") ? new Date(localToIso(s(f, "at"))) : now;
+
+    const history = await loadMilkHistory(supabase, id);
+    const batch = validateNewEvent(history.type, history.events, { kind, at }, now, TZ_OFFSET);
+
+    const { error } = await supabase.rpc("milk_append_event", {
+      p_milk: id, p_kind: kind, p_at: at.toISOString(), p_note: null,
+      p_expected_last: history.events.at(-1)?.id ?? null, p_cache: cacheColumns(batch),
     });
+    if (error) throw new Error(milkRpcMessage(error));
     revalidateQuick();
     return { ok: true };
   } catch (e) {
@@ -349,17 +394,19 @@ export async function updateMilkLog(f: FormData): Promise<MilkResult> {
   }
 }
 
-/** Marks an open milk note as finished or discarded; it then leaves Milk watch. */
-export async function closeMilkLog(f: FormData): Promise<MilkResult> {
+/** Voids the latest step (never the first pumped one) and recomputes the batch from what remains. */
+export async function undoMilkEvent(f: FormData): Promise<MilkResult> {
   const { supabase } = await requireBaby();
   try {
-    const reason = s(f, "reason");
-    if (reason !== "finished" && reason !== "discarded") throw new Error("Invalid reason.");
-    const { data, error } = await supabase.from("quick_logs")
-      .update({ milk_closed_at: new Date().toISOString(), milk_closed_reason: reason })
-      .eq("id", requireId(f)).eq("kind", "milk").is("milk_closed_at", null).select("id");
-    must(error);
-    if (!data?.length) throw new Error("This milk note was already closed or no longer exists.");
+    const id = requireId(f);
+    const history = await loadMilkHistory(supabase, id);
+    if (history.events.length < 2) throw new Error("The first step can't be undone. Delete the entry instead.");
+    const batch = deriveBatch(history.type, history.events.slice(0, -1), TZ_OFFSET);
+
+    const { error } = await supabase.rpc("milk_void_last_event", {
+      p_milk: id, p_expected_last: history.events.at(-1)!.id, p_cache: cacheColumns(batch),
+    });
+    if (error) throw new Error(milkRpcMessage(error));
     revalidateQuick();
     return { ok: true };
   } catch (e) {

@@ -1,55 +1,64 @@
 import type { createClient } from "@/lib/supabase/server";
-import { TZ, fmtLogTime, signUrls, type Baby } from "@/lib/baby";
+import { TZ, TZ_OFFSET, fmtLogTime, signUrls, type Baby } from "@/lib/baby";
 import { Card } from "@/components/ui";
-import MilkSheet from "@/components/MilkSheet";
 import MilkWatchItem from "@/components/MilkWatchItem";
 import MilkHelpSheet from "@/components/MilkHelpSheet";
 import { Icon } from "@/components/icons";
-import { MILK_GUIDANCE_NOTE, clockLabel, describeMilk, logSelection, warningLines, type MilkLog } from "@/lib/milk";
-import { milkInitial } from "./milkInitial";
+import { MILK_GUIDANCE_NOTE, clockLabel, type MilkLog } from "@/lib/milk";
+import { isRecentlyClosed, recentlyClosedCutoff } from "@/lib/milk-lifecycle";
+
+type MilkLogWithEvents = MilkLog & { milk_events: { kind: string; at: string; voided_at: string | null }[] | null };
 
 const shortDate = (iso: string) =>
   new Intl.DateTimeFormat("en-US", { timeZone: TZ, month: "short", day: "numeric" }).format(new Date(iso));
 
-/** Open milk notes (not yet finished or discarded), soonest discard first; frozen ones sit in a collapsed stash. */
+/**
+ * Open milk, soonest discard first (frozen batches in a collapsed stash), plus a "Recently closed" section: batches
+ * finished or discarded in the last 24 hours, each with Undo last step. After 24 hours they drop off.
+ */
 export default async function MilkWatchCard({ supabase, baby }: {
   supabase: Awaited<ReturnType<typeof createClient>>; baby: Baby;
 }) {
-  const { data } = await supabase.from("quick_logs").select("*")
-    .eq("baby_id", baby.id).eq("kind", "milk").is("milk_closed_at", null)
-    .order("discard_by", { ascending: true });
-  const logs = (data ?? []) as MilkLog[];
+  const now = new Date();
+  // One query: open batches and those closed within 24 hours, each with its event trace embedded.
+  const { data } = await supabase.from("quick_logs").select("*, milk_events(kind,at,voided_at,seq)")
+    .eq("baby_id", baby.id).eq("kind", "milk")
+    .or(`milk_closed_at.is.null,milk_closed_at.gt.${recentlyClosedCutoff(now).toISOString()}`)
+    .order("discard_by", { ascending: true })
+    .order("at", { referencedTable: "milk_events", ascending: true })
+    .order("seq", { referencedTable: "milk_events", ascending: true });
+  const logs = (data ?? []) as MilkLogWithEvents[];
   const urls = await signUrls(supabase, logs.flatMap((l) => l.photo_paths));
 
   // Freezer items stay out of the main list (and are easy to exclude from a future "milk expiring" job).
-  const stash = logs.filter((l) => l.milk_location === "freezer");
-  const open = logs.filter((l) => l.milk_location !== "freezer");
+  const live = logs.filter((l) => !l.milk_closed_at);
+  const stash = live.filter((l) => l.milk_location === "freezer");
+  const open = live.filter((l) => l.milk_location !== "freezer");
+  const recentlyClosed = logs
+    .filter((l) => l.milk_closed_at && isRecentlyClosed(new Date(l.milk_closed_at), now))
+    .sort((a, b) => new Date(b.milk_closed_at!).getTime() - new Date(a.milk_closed_at!).getTime());
 
-  const renderItem = (l: MilkLog) => {
-    const selection = logSelection(l);
-    return (
-      <li key={l.id}>
-        <MilkWatchItem
-          id={l.id}
-          discardBy={l.discard_by}
-          discardLabel={fmtLogTime(l.discard_by)}
-          useByLabel={shortDate(l.discard_by)}
-          timeZone={TZ}
-          isFrozen={l.milk_location === "freezer"}
-          warnings={warningLines(selection)}
-          summary={describeMilk(selection)}
-          clockText={`${clockLabel(l.milk_type, l.milk_state, l.milk_location, l.milk_thaw_method)} ${fmtLogTime(l.logged_at)}`}
-          note={l.note}
-          photoUrls={l.photo_paths.map((p) => urls[p]).filter(Boolean)}
-          editSheet={<MilkSheet babyId={baby.id} tz={TZ} initial={milkInitial(l, urls)} variant="ghost" />}
-        />
-      </li>
-    );
-  };
+  const renderItem = (l: MilkLogWithEvents) => (
+    <li key={l.id}>
+      <MilkWatchItem
+        id={l.id}
+        type={l.milk_type}
+        events={(l.milk_events ?? []).filter((e) => !e.voided_at).map((e) => ({ kind: e.kind, at: e.at }))}
+        discardBy={l.discard_by}
+        discardLabel={fmtLogTime(l.discard_by)}
+        useByLabel={shortDate(l.discard_by)}
+        timeZone={TZ}
+        utcOffset={TZ_OFFSET}
+        clockText={`${clockLabel(l.milk_type, "fresh", "room")} ${fmtLogTime(l.logged_at)}`}
+        note={l.note}
+        photoUrls={l.photo_paths.map((p) => urls[p]).filter(Boolean)}
+      />
+    </li>
+  );
 
   return (
     <Card title="Milk watch" icon="milk" tone="lav" right={<MilkHelpSheet />}>
-      {logs.length === 0 ? (
+      {live.length === 0 ? (
         <p className="text-sm font-semibold text-muted">No open milk. Add a note with the Milk button above.</p>
       ) : (
         <>
@@ -65,6 +74,16 @@ export default async function MilkWatchCard({ supabase, baby }: {
             </details>
           )}
         </>
+      )}
+      {recentlyClosed.length > 0 && (
+        <details className="rounded-[20px] border-2 border-edge bg-white">
+          <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-3.5 text-sm font-extrabold">
+            <Icon name="clock" size={18} />
+            Recently closed
+            <span className="rounded-full bg-lav px-2.5 py-0.5 text-xs font-extrabold text-[#5b3fa6]">{recentlyClosed.length}</span>
+          </summary>
+          <ul className="space-y-2 p-2">{recentlyClosed.map(renderItem)}</ul>
+        </details>
       )}
       <p className="text-xs font-semibold text-muted">{MILK_GUIDANCE_NOTE}</p>
     </Card>

@@ -1,16 +1,15 @@
 import GuardedForm from "@/components/GuardedForm";
 import SubmitButton from "@/components/SubmitButton";
 import Link from "next/link";
-import { TZ, fmtLogTime, toLocalInput } from "@/lib/baby";
+import { fmtLogTime, toLocalInput } from "@/lib/baby";
+import { milkStatusLabel, type MilkBatchStatus } from "@/lib/milk-lifecycle";
 import { describeMilk, logSelection, type MilkLog } from "@/lib/milk";
-import MilkSheet from "@/components/MilkSheet";
 import { Field, Thumbs, ghostBtn, inputCls } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
 import ExistingPhotos from "@/components/ExistingPhotos";
 import PhotoPicker from "@/components/PhotoPicker";
 import { deleteQuickLog, updateQuickLog } from "./actions";
-import { milkInitial } from "./milkInitial";
 import { KIND_META, type QuickLogRecord } from "./quickKinds";
 
 /**
@@ -35,18 +34,19 @@ export default function QuickLogRow({ log, urls, babyId, editId, returnTo }: {
             {meta.label} <span className="font-semibold text-muted">· {fmtLogTime(log.logged_at)}</span>
           </p>
           {milk && (
-            <p className="text-[13px] font-semibold text-muted">
-              {describeMilk(logSelection(milk))}
-              {" · "}
-              {milk.milk_closed_at
-                ? (milk.milk_closed_reason === "finished" ? "Finished" : "Discarded")
-                : `Discard by ${fmtLogTime(milk.discard_by)}`}
+            <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] font-semibold text-muted">
+              <span>{describeMilk(logSelection(milk))}</span>
+              {milk.milk_status && (
+                <span className="rounded-full bg-lav px-2.5 py-0.5 text-xs font-extrabold text-[#5b3fa6]">
+                  {milkStatusLabel(milk.milk_status as MilkBatchStatus)}
+                </span>
+              )}
+              {!milk.milk_closed_at && <span>· Discard by {fmtLogTime(milk.discard_by)}</span>}
             </p>
           )}
           {log.note && <p className="break-words text-[13px] font-semibold text-muted">{log.note}</p>}
         </div>
         <Thumbs urls={photos.map((p) => p.url)} />
-        {milk && <MilkSheet babyId={babyId} tz={TZ} initial={milkInitial(milk, urls)} variant="ghost" />}
         <ConfirmActionButton action={deleteQuickLog} data={{ id: log.id }} className={ghostBtn} ariaLabel={`Delete ${meta.label} log`}
           title={`Delete this ${meta.label.toLowerCase()} log?`}
           message="The log and any photos on it will be removed. This can't be undone.">

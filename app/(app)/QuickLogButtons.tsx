@@ -16,7 +16,7 @@ export default function QuickLogButtons({ babyId, returnTo }: { babyId: string; 
           <QuickLogButton label={k.label} icon={k.icon} toneCls={k.tone} />
         </GuardedForm>
       ))}
-      <MilkSheet babyId={babyId} tz={TZ} variant="tile" />
+      <MilkSheet babyId={babyId} tz={TZ} />
     </div>
   );
 }
