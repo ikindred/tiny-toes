@@ -34,7 +34,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <span className="rounded-full border-2 border-dashed border-[#e9c77a] bg-butter px-3 py-1.5 text-xs font-bold text-[#6b4a00]">
               Invite code {baby.invite_code}
             </span>
-            <div className="flex items-center gap-1 lg:hidden">
+            <div className="flex flex-wrap items-center gap-1 lg:hidden">
+              <Link href="/analytics" className="inline-flex min-h-11 items-center gap-1 px-2 text-xs font-semibold text-muted underline">Analytics<LinkSpinner /></Link>
               <Link href="/family" className="inline-flex min-h-11 items-center gap-1 px-2 text-xs font-semibold text-muted underline">Family<LinkSpinner /></Link>
               <Link href="/settings/notifications" className="inline-flex min-h-11 items-center gap-1 px-2 text-xs font-semibold text-muted underline">Notifications<LinkSpinner /></Link>
               <SignOutButton variant="link" />

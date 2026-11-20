@@ -78,6 +78,12 @@ export default function NavBar() {
             <NavIcon name="family" />
             Family
           </Link>
+          <Link href="/analytics" aria-current={isOn("/analytics") ? "page" : undefined}
+            className={`flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] ${
+              isOn("/analytics") ? "bg-blush font-extrabold text-berry-ink" : "font-bold text-muted hover:bg-ground"}`}>
+            <NavIcon name="chart" />
+            Analytics
+          </Link>
           <Link href="/settings/notifications" aria-current={isOn("/settings/notifications") ? "page" : undefined}
             className={`flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] ${
               isOn("/settings/notifications") ? "bg-blush font-extrabold text-berry-ink" : "font-bold text-muted hover:bg-ground"}`}>
