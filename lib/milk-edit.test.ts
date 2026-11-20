@@ -214,9 +214,9 @@ test("the migration keeps history append-only: corrections are only read by memb
 
 test("Edit lives inside the milk details sheet, not on rows or the Milk watch card; saving is a write behind a disabled-until-changed button", () => {
   const sheet = read("components/MilkTrace.tsx");
-  assert.match(sheet, /<Icon name="edit" size=\{16\} \/>Edit<\/button>/);
+  assert.match(sheet, /<Icon name="edit" size=\{16\} \/>Edit batch<\/button>/);
   assert.match(sheet, /Edit time/);
-  assert.match(sheet, /Edited\{openWas/, "the Edited marker with the old time on tap");
+  assert.match(read("components/MilkTimeline.tsx"), /Edited\{openWas/, "the Edited marker with the old time on tap");
   for (const file of ["app/(app)/QuickLogRow.tsx", "app/(app)/MilkWatchCard.tsx", "components/MilkWatchItem.tsx"]) {
     assert.doesNotMatch(read(file), />\s*Edit\s*</, `${file} has no Edit button`);
   }

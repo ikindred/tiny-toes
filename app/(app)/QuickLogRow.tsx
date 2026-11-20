@@ -14,8 +14,10 @@ import { KIND_META, type QuickLogRecord } from "./quickKinds";
  * One quick-log row: icon, time, kind (and milk details), note and photo thumbnails. Tapping it opens the log dialog in
  * edit mode (milk rows open their trace instead). `returnTo` is where saving an edit sends you back to.
  */
-export default function QuickLogRow({ log, urls, babyId, returnTo }: {
+export default function QuickLogRow({ log, urls, babyId, returnTo, memberNames }: {
   log: QuickLogRecord; urls: Record<string, string>; babyId: string; returnTo: string;
+  /** user id to name for "Logged by" on the milk timeline; null when the family has one member */
+  memberNames?: Record<string, string> | null;
 }) {
   const meta = KIND_META[log.kind];
   const photos = log.photo_paths.filter((p) => urls[p]).map((p) => ({ path: p, url: urls[p] }));
@@ -80,7 +82,7 @@ export default function QuickLogRow({ log, urls, babyId, returnTo }: {
   return (
     <li>
       {milk ? (
-        <MilkTrace id={log.id} type={milk.milk_type} events={log.milk_events ?? []} corrections={log.milk_corrections ?? []}
+        <MilkTrace id={log.id} type={milk.milk_type} events={log.milk_events ?? []} corrections={log.milk_corrections ?? []} memberNames={memberNames}
           details={{ amount: log.milk_amount ?? null, unit: log.milk_unit ?? null, note: log.note, loggedAt: log.logged_at }} timeZone={TZ} utcOffset={TZ_OFFSET}
           ariaLabel={ariaLabel} className={triggerCls}>{content}</MilkTrace>
       ) : (

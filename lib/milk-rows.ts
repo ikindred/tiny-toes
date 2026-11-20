@@ -6,6 +6,8 @@ export interface TraceEvent {
   id?: string; kind: string; at: string; note?: string | null; voided_at?: string | null;
   /** The times this step had before it was corrected, oldest first */
   editedFrom?: string[];
+  /** Who logged the step (a user id), shown when the family has more than one member */
+  recorded_by?: string | null;
 }
 
 export interface MilkRowFields {

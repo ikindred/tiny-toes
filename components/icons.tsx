@@ -28,6 +28,8 @@ const PATHS: Record<string, ReactNode> = {
   alert: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5v.01" /></>,
   bell: <><path d="M6.5 16.5V11a5.5 5.5 0 0111 0v5.5l1.5 1.5H5l1.5-1.5z" /><path d="M10 20.5a2 2 0 004 0" /></>,
   diaper: <><path d="M4 6h16v4.5c0 4.3-3.4 7.5-8 7.5s-8-3.2-8-7.5V6z" /><path d="M4.5 10c2.3 1.6 4.8 2.2 7.5 2.2s5.2-.6 7.5-2.2" /><path d="M9 6V4.5M15 6V4.5" /></>,
+  fridge: <><rect x="6" y="3" width="12" height="18" rx="3" /><path d="M6 10.5h12M9.5 6.5V8M9.5 13v2.5" /></>,
+  flame: <path d="M12 3c.5 3-3.5 5-3.5 9a3.5 3.5 0 007 0c0-1.5-.8-2.6-1.6-3.6.2 1.4-.6 2.2-1.4 2.2.5-2.7-.3-5-.5-7.6z" />,
   filter: <path d="M4 5.5h16l-6.2 7.2v5.6l-3.6 2v-7.6L4 5.5z" />,
   chevron: <path d="M9.5 6l6 6-6 6" />,
   menu: <path d="M4.5 7h15M4.5 12h15M4.5 17h15" />,

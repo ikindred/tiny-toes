@@ -10,9 +10,10 @@ import { MILK_GUIDANCE_NOTE, clockLabel, type MilkLog } from "@/lib/milk";
 import { recentlyClosedCutoff } from "@/lib/milk-lifecycle";
 import { milkWatchView } from "@/lib/milk-rows";
 import { MILK_TRACE_SELECT, effectiveEvents, type Correction } from "@/lib/milk-edit";
+import { fetchMemberNames } from "@/lib/members-server";
 import { quickHref } from "@/lib/quick-days";
 
-type MilkLogWithEvents = MilkLog & { milk_events: { id?: string; kind: string; at: string; note: string | null; voided_at: string | null; seq?: number }[] | null; milk_corrections?: Correction[] | null };
+type MilkLogWithEvents = MilkLog & { milk_events: { id?: string; kind: string; at: string; note: string | null; voided_at: string | null; seq?: number; recorded_by?: string | null }[] | null; milk_corrections?: Correction[] | null };
 
 /** Every batch in every status, newest first, each opening its trace: the Quick notes list filtered to milk. */
 const SeeAllMilk = () => (
@@ -55,14 +56,20 @@ export default async function MilkWatchCard({ supabase, baby }: {
   const { live, open, stash, recentlyClosed } = view;
   // With nothing open and nothing recently closed there is no card: one friendly line instead.
   if (live.length === 0 && recentlyClosed.length === 0) return <EmptyNote>No open milk. Tap Milk above to add a batch.</EmptyNote>;
-  const urls = await signUrls(supabase, [...live, ...recentlyClosed].flatMap((l) => l.photo_paths));
+  const [urls, memberNames] = await Promise.all([
+    signUrls(supabase, [...live, ...recentlyClosed].flatMap((l) => l.photo_paths)),
+    fetchMemberNames(supabase, baby.id),
+  ]);
 
   const renderItem = (l: MilkLogWithEvents) => (
     <li key={l.id}>
       <MilkWatchItem
         id={l.id}
         type={l.milk_type}
-        events={effectiveEvents((l.milk_events ?? []).map((e) => ({ ...e, id: e.id ?? "" })), l.milk_corrections ?? []).map((e) => ({ kind: e.kind, at: e.at, fromFeed: e.note === "feed" }))}
+        events={effectiveEvents((l.milk_events ?? []).map((e) => ({ ...e, id: e.id ?? "" })), l.milk_corrections ?? []).map((e) => ({
+          kind: e.kind, at: e.at, fromFeed: e.note === "feed", editedFrom: e.editedFrom,
+          by: e.recorded_by && memberNames ? memberNames[e.recorded_by] ?? null : null,
+        }))}
         discardBy={l.discard_by}
         useByLabel={shortDate(l.discard_by)}
         timeZone={TZ}

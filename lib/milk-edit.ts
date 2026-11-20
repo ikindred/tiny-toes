@@ -13,14 +13,14 @@ const floorMinute = (date: Date): number => Math.floor(date.getTime() / MINUTE_M
 
 // ---- Corrections laid over events ----
 
-export interface StoredEvent { id: string; kind: string; at: string; note?: string | null; voided_at?: string | null; seq?: number }
+export interface StoredEvent { id: string; kind: string; at: string; note?: string | null; voided_at?: string | null; seq?: number; recorded_by?: string | null }
 export interface Correction {
   seq?: number; created_at?: string; created_by?: string | null;
   /** The event it corrects, or null for the batch's details (type, amount, unit, note) */
   target_event_id: string | null;
   changes: Record<string, { old: unknown; new: unknown }>;
 }
-export interface EffectiveEvent { id: string; kind: string; at: string; note: string | null; voided_at: null; editedFrom: string[] }
+export interface EffectiveEvent { id: string; kind: string; at: string; note: string | null; voided_at: null; editedFrom: string[]; recorded_by: string | null }
 
 /** The live events in their original order, each with its latest corrected time and the times it used to have. */
 export function effectiveEvents(events: readonly StoredEvent[], corrections: readonly Correction[]): EffectiveEvent[] {
@@ -35,7 +35,7 @@ export function effectiveEvents(events: readonly StoredEvent[], corrections: rea
       editedFrom.push(String(c.changes.at.old));
       at = String(c.changes.at.new);
     }
-    return { id: event.id, kind: event.kind, at, note: event.note ?? null, voided_at: null, editedFrom };
+    return { id: event.id, kind: event.kind, at, note: event.note ?? null, voided_at: null, editedFrom, recorded_by: event.recorded_by ?? null };
   });
 }
 
@@ -220,7 +220,7 @@ export function withEffectiveTrace<T extends { milk_events?: unknown; milk_corre
 }
 
 /** The embedded select that brings a batch's events and corrections together. */
-export const MILK_TRACE_SELECT = "milk_events!milk_id(id,kind,at,note,voided_at,seq), milk_corrections!milk_id(target_event_id,changes,seq,created_at)";
+export const MILK_TRACE_SELECT = "milk_events!milk_id(id,kind,at,note,voided_at,seq,recorded_by), milk_corrections!milk_id(target_event_id,changes,seq,created_at)";
 
 const FIELD_LABEL: Record<string, string> = { type: "Type", amount: "Amount", unit: "Unit", note: "Note" };
 const show = (value: unknown): string => (value === null || value === undefined || value === "" ? "none" : String(value));

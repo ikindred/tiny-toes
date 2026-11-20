@@ -104,17 +104,17 @@ test("the confirm line names the step and the chosen time; an untouched time is 
 const read = (path: string) => readFileSync(path, "utf8");
 
 test("the Milk watch time field says what it does, resets after a step, and asks before saving a picked time", () => {
-  const card = read("components/MilkWatchItem.tsx");
+  const card = read("components/MilkActions.tsx");
   assert.match(card, />When did this happen\?</);
   assert.match(card, /Pick the time first, then tap what happened\./);
   assert.doesNotMatch(card, /The next step happened at/);
   assert.match(card, />Now<\/button>/, "a Now button");
-  assert.match(card, /confirmStepText\(pendingKind, customAt\)/, "the one-line confirm");
-  assert.match(card, /Confirm<\/button>[\s\S]*Cancel<\/button>/);
-  assert.match(card, /if \(isTimeEdited\) \{ setPendingKind\(kind\); return; \}/, "an untouched time acts immediately");
+  assert.match(card, /confirmFor\(\{ kind: pendingKind, isTimeEdited, hasTimeLeft, local: customAt \}\)/, "the one-line confirm");
+  assert.match(read("components/ImpactConfirm.tsx"), /Confirm<\/button>[\s\S]*Cancel<\/button>/);
+  assert.match(card, /if \(isRequired\) \{ setPendingKind\(kind\); return; \}/, "an untouched time acts immediately");
   assert.match(card, /disabled=\{isBusy \|\| timeError !== null\}/, "chips are off while the time is invalid");
   assert.match(card, /min=\{minStep\?\.local\} max=\{nowLocal \|\| undefined\}/, "min and max on the picker");
-  assert.match(card, /if \(isOk\) resetTime\(\)/, "reset after the step is saved");
+  assert.match(card, /if \(await run\(\(\) => addMilkEvent\(formData\)\)\) resetTime\(\)/, "reset after the step is saved");
 });
 
 test("the server checks every milk time with the same rules before it writes", () => {

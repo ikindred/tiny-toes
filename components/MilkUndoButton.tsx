@@ -1,23 +1,27 @@
 "use client";
-import { Icon } from "./icons";
-import { ghostBtn } from "./ui";
+import { useState } from "react";
+import ImpactConfirm from "./ImpactConfirm";
 import { useGuardedAction } from "./pending";
 import { undoMilkEvent } from "@/app/(app)/actions";
 
-/** "Undo last step": removes the batch's latest step (never the first). On a closed batch this reopens it. */
-export default function MilkUndoButton({ id }: { id: string }) {
+/** "Undo last step" as a small text button at the end of the timeline; it asks first, naming the step. On a closed batch it reopens it. */
+export default function MilkUndoButton({ id, question }: { id: string; question: string }) {
   const { run, isPending, error } = useGuardedAction("save");
+  const [isAsking, setIsAsking] = useState(false);
   async function undo() {
     const formData = new FormData();
     formData.set("id", id);
-    await run(() => undoMilkEvent(formData));
+    if (await run(() => undoMilkEvent(formData))) setIsAsking(false);
   }
   return (
-    <span className="inline-flex flex-col items-start gap-1">
-      <button type="button" onClick={() => void undo()} disabled={isPending} className={`${ghostBtn} gap-1.5 disabled:opacity-50`}>
-        <Icon name="undo" size={16} />Undo last step
-      </button>
-      {error && <span role="alert" className="text-xs font-bold text-alert">{error}</span>}
-    </span>
+    <div className="space-y-1">
+      {isAsking
+        ? <ImpactConfirm text={question} isBusy={isPending} onConfirm={() => void undo()} onCancel={() => setIsAsking(false)} />
+        : (
+          <button type="button" onClick={() => setIsAsking(true)}
+            className="inline-flex min-h-11 items-center text-[13px] font-bold text-muted underline">Undo last step</button>
+        )}
+      {error && <span role="alert" className="block text-xs font-bold text-alert">{error}</span>}
+    </div>
   );
 }

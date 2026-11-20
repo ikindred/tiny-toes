@@ -5,6 +5,7 @@ import { DAYS_PER_PAGE, MAX_PAGES, parsePages, quickHref, startOfDayIso, windowS
 import { parseInitialFilter } from "@/lib/quick-filter";
 import { MILK_TRACE_SELECT, withEffectiveTrace } from "@/lib/milk-edit";
 import { Card } from "@/components/ui";
+import { fetchMemberNames } from "@/lib/members-server";
 import QuickHistoryView, { type HistoryRow } from "@/components/QuickHistoryView";
 import { CardSkeleton } from "@/components/Skeletons";
 import LogNow from "@/components/LogNow";
@@ -58,7 +59,7 @@ async function QuickHistory({ pages, initialFilter }: { pages: number; initialFi
 
   const today = todayStr();
   const windowStartIso = startOfDayIso(windowStartYmd(today, pages), TZ_OFFSET);
-  const [historyRes, olderRes, sleepRes, olderSleepRes] = await Promise.all([
+  const [historyRes, olderRes, sleepRes, olderSleepRes, memberNames] = await Promise.all([
     supabase.from("quick_logs").select(`*, ${MILK_TRACE_SELECT}`).eq("baby_id", baby.id)
       .gte("logged_at", windowStartIso).order("logged_at", { ascending: false })
       .order("at", { referencedTable: "milk_events", ascending: true }).order("seq", { referencedTable: "milk_events", ascending: true }),
@@ -66,6 +67,7 @@ async function QuickHistory({ pages, initialFilter }: { pages: number; initialFi
     supabase.from("sleep_sessions").select("id,started_at,ended_at,note").eq("baby_id", baby.id)
       .gte("started_at", windowStartIso).order("started_at", { ascending: false }),
     supabase.from("sleep_sessions").select("id").eq("baby_id", baby.id).lt("started_at", windowStartIso).limit(1),
+    fetchMemberNames(supabase, baby.id),
   ]);
 
   const sleepItems: SleepHistoryItem[] = (sleepRes.data ?? []).map((s) => ({
@@ -87,7 +89,7 @@ async function QuickHistory({ pages, initialFilter }: { pages: number; initialFi
     id: l.id, kind: l.kind, logged_at: l.logged_at, diaper_changed: (l as QuickLogRecord).diaper_changed ?? null,
     node: l.kind === "sleep"
       ? <SleepRow session={l as SleepHistoryItem} />
-      : <QuickLogRow log={l as QuickLogRecord} urls={urls} babyId={baby.id} returnTo={returnTo} />,
+      : <QuickLogRow log={l as QuickLogRecord} urls={urls} babyId={baby.id} returnTo={returnTo} memberNames={memberNames} />,
   }));
 
   return (
