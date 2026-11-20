@@ -19,9 +19,11 @@ const viewportHeight = () => Math.round(window.visualViewport?.height ?? window.
  * a centred dialog from md up. The Save and Cancel buttons stay pinned at the bottom of the sheet, and the sheet's
  * height follows the visual viewport, so the on-screen keyboard never covers them.
  */
-export default function LogSheet({ title, icon, onClose, onSubmit, isSaving, error, saveLabel = "Save", children }: {
+export default function LogSheet({ title, icon, onClose, onSubmit, isSaving, error, saveLabel = "Save", footerExtra, headerAction, children }: {
   title: string; icon: ReactNode; onClose: () => void; onSubmit: (e: FormEvent<HTMLFormElement>) => void;
-  isSaving: boolean; error: string; saveLabel?: string; children: ReactNode;
+  isSaving: boolean; error: string; saveLabel?: string; footerExtra?: ReactNode;
+  /** Optional control on the right of the title row (an info button); no space is reserved when absent. */
+  headerAction?: ReactNode; children: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -73,10 +75,11 @@ export default function LogSheet({ title, icon, onClose, onSubmit, isSaving, err
           <div className="flex items-center gap-3">
             <span className="flex size-11 flex-none items-center justify-center rounded-full bg-blush text-berry-ink">{icon}</span>
             <h2 id={titleId} className="min-w-0 flex-1 font-display text-xl font-semibold text-ink">{title}</h2>
+            {headerAction && <div className="flex-none" onPointerDown={(e) => e.stopPropagation()}>{headerAction}</div>}
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pb-3 pt-3">{children}</div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-5 pb-4 pt-2">{children}</div>
 
         <div className="flex-none space-y-2 border-t-2 border-edge bg-white px-5 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-3">
           {error && <p role="alert" className="text-sm font-bold text-alert">{error}</p>}
@@ -84,6 +87,7 @@ export default function LogSheet({ title, icon, onClose, onSubmit, isSaving, err
             {isSaving && <Spinner size={18} />}{isSaving ? "Saving…" : saveLabel}
           </button>
           <button type="button" onClick={cancel} disabled={isSaving} className={`${ghostBtn} w-full justify-center disabled:opacity-50`}>Cancel</button>
+          {footerExtra && <div className="pt-1">{footerExtra}</div>}
         </div>
       </form>
     </dialog>

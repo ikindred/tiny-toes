@@ -21,9 +21,9 @@ export function Stat({ label, value, hint }: { label: string; value: ReactNode; 
 export const StatGrid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-2 gap-2.5">{children}</div>;
 
 /** A metric card: the headline numbers plus its per-day bars (or a friendly note when there is nothing yet). */
-export function MetricCard({ title, icon, tone, total, perDay, days, color, format, empty }: {
+export function MetricCard({ title, icon, tone, total, perDay, days, color, format }: {
   title: string; icon: IconName; tone: Tone; total: string; perDay?: string; days: DayValue[]; color: string;
-  format: (value: number) => string; empty: string;
+  format: (value: number) => string;
 }) {
   const hasData = days.some((d) => d.value > 0);
   return (
@@ -32,9 +32,7 @@ export function MetricCard({ title, icon, tone, total, perDay, days, color, form
         <Stat label="Total" value={total} />
         {perDay !== undefined && <Stat label="Per day" value={perDay} />}
       </StatGrid>
-      {hasData
-        ? <BarChart title={title} days={days} color={color} format={format} shortDay={shortDay} />
-        : <p className="text-sm font-semibold text-muted">{empty}</p>}
+      {hasData && <BarChart title={title} days={days} color={color} format={format} shortDay={shortDay} />}
     </Card>
   );
 }

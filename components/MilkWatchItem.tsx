@@ -8,11 +8,13 @@ import { useGuardedAction } from "./pending";
 import { addMilkEvent } from "@/app/(app)/actions";
 import MilkHistory from "./MilkHistory";
 import MilkUndoButton from "./MilkUndoButton";
+import MilkNoticeBox from "./MilkNoticeBox";
+import { milkNotice } from "@/lib/milk-notices";
 import { feedStepKeys as feedKeysOf } from "@/lib/milk-rows";
 import { FUTURE_SKEW_MS, discardByLabel, formatTimeLeft, resolveLoggedAtInput } from "@/lib/milk-time";
 import {
-  DATE_DISPLAY_THRESHOLD_MS, EXPIRED_MESSAGE, FREEZER_PAST_BEST_MESSAGE, describeMilk, milkStatus, toLocalInputValue,
-  warningLines, type MilkStatus, type MilkType,
+  DATE_DISPLAY_THRESHOLD_MS, FREEZER_PAST_BEST_MESSAGE, describeMilk, milkStatus, toLocalInputValue,
+  type MilkStatus, type MilkType,
 } from "@/lib/milk";
 import {
   MILK_ACTION_LABEL, allowedNext, cacheColumns, deriveBatch, isMilkEventKind, isPastBestBy, isTerminalStatus,
@@ -37,9 +39,9 @@ const discardedBtn =
  * resulting discard-by, and Undo last step removes the latest one (never the first pumped step).
  */
 export default function MilkWatchItem({
-  id, type, events, discardBy, discardLabel, useByLabel, timeZone, utcOffset, clockText, note, photoUrls,
+  id, type, events, discardBy, useByLabel, timeZone, utcOffset, clockText, note, photoUrls,
 }: {
-  id: string; type: MilkType; events: { kind: string; at: string; fromFeed?: boolean }[]; discardBy: string; discardLabel: string;
+  id: string; type: MilkType; events: { kind: string; at: string; fromFeed?: boolean }[]; discardBy: string;
   useByLabel: string; timeZone: string; utcOffset: string; clockText: string; note: string | null; photoUrls: string[];
 }) {
   const now = useNow();
@@ -63,9 +65,9 @@ export default function MilkWatchItem({
   const discardByIso = batch ? batch.discardBy.toISOString() : discardBy;
   const columns = batch ? cacheColumns(batch) : null;
   const selection = columns ? { type, state: columns.state, location: columns.location, thawMethod: columns.thaw_method } : null;
-  const isFrozen = batch?.liveStatus === "freezer";
   const nowDate = now === null ? null : new Date(now);
   const allowed = batch && nowDate ? allowedNext(type, batch, nowDate) : [];
+  const notice = batch && nowDate ? milkNotice({ type, batch, now: nowDate, timeZone }) : null;
 
   const view = now === null ? null : milkStatus(new Date(discardByIso), now);
   const isClosed = batch ? isTerminalStatus(batch.status) : false;
@@ -85,7 +87,7 @@ export default function MilkWatchItem({
     statusText = FREEZER_PAST_BEST_MESSAGE;
   } else if (isExpired) {
     style = STATUS_STYLE.expired;
-    statusText = "Expired · Discard now";
+    statusText = "Expired";
   } else if (isDateShown) statusText = `OK · Use by ${useByLabel}`;
   else if (view.status === "soon") statusText = `Use soon · ${formatTimeLeft(view.remainingMs)}`;
   else statusText = `OK · ${formatTimeLeft(view.remainingMs)}`;
@@ -144,21 +146,7 @@ export default function MilkWatchItem({
         </div>
         <span className={`rounded-full px-3 py-1.5 text-xs font-extrabold ${style}`}>{statusText}</span>
       </div>
-      {!isDateShown && !isClosed && !isPastBest && (
-        <p className="text-sm font-bold">
-          {isFrozen ? "Use by" : "Discard by"} {isFrozen || nowDate === null ? discardLabel : discardByLabel(new Date(discardByIso), nowDate, timeZone)}
-        </p>
-      )}
-      {isExpired && (
-        <p className="flex gap-2 text-[13px] font-extrabold text-berry-ink">
-          <Icon name="alert" size={18} className="flex-none" />{EXPIRED_MESSAGE}
-        </p>
-      )}
-      {selection && !isClosed && warningLines(selection).map((w) => (
-        <p key={w.id} className={`flex gap-2 text-[13px] font-bold leading-relaxed ${w.severity === "firm" ? "text-berry-ink" : "text-[#6b4a00]"}`}>
-          <Icon name={w.severity === "firm" ? "alert" : "info"} size={16} className="mt-0.5 flex-none" />{w.message}
-        </p>
-      ))}
+      {notice && <MilkNoticeBox notice={notice} />}
       {!batch && <p className="text-[13px] font-bold text-berry-ink">This milk&apos;s history couldn&apos;t be read, so steps are off. You can still delete the entry.</p>}
       {note && <p className="break-words text-[13px] font-semibold text-muted">{note}</p>}
       <Thumbs urls={photoUrls} />

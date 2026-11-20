@@ -2,6 +2,7 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { invitePath, isInviteToken } from "@/lib/safe-next";
+import { normalizeRelationship } from "@/lib/relationship";
 
 export interface AcceptState { error?: string }
 
@@ -17,9 +18,17 @@ export async function acceptInvite(_: AcceptState, f: FormData): Promise<AcceptS
   const token = String(f.get("token") ?? "");
   if (!isInviteToken(token)) redirect("/");
 
+  let confirmed;
+  try {
+    confirmed = normalizeRelationship(String(f.get("relationship") ?? ""), String(f.get("relationship_label") ?? ""));
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : GENERIC_ERROR };
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("accept_invite", {
     raw_token: token, display_name: String(f.get("display_name") ?? ""),
+    p_relationship: confirmed.relationship, p_label: confirmed.label,
   });
   if (error) return { error: GENERIC_ERROR };
 

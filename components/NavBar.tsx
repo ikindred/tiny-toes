@@ -90,9 +90,10 @@ export default function NavBar() {
             <NavIcon name="bell" />
             Notifications
           </Link>
-          <div className="px-3">
-            <SignOutButton variant="link" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted underline disabled:opacity-60" />
-          </div>
+        </div>
+        {/* Below a divider, apart from the navigation links, so it can't be hit by accident while moving around. */}
+        <div className="border-t-2 border-edge pt-4">
+          <SignOutButton variant="outline" />
         </div>
       </aside>
     </>

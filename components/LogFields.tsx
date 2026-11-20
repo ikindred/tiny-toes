@@ -4,6 +4,7 @@ import { Icon } from "./icons";
 import { Field, inputCls } from "./ui";
 import { FUTURE_SKEW_MS, resolveLoggedAtInput } from "@/lib/milk-time";
 import { toLocalInputValue } from "@/lib/milk";
+import { canAddPhoto, photoCounterText, planSelection } from "@/lib/photo-limit";
 
 const CHIP = "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-full border-2 px-4 text-[13px] font-bold";
 
@@ -40,10 +41,10 @@ export function TimeField({ label, value, isEdit, onChange, timeZone }: {
   );
 }
 
-export function NoteField({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+export function NoteField({ value, onChange, placeholder }: { value: string; onChange: (next: string) => void; placeholder: string }) {
   return (
     <Field label="Note (optional)">
-      <input value={value} onChange={(e) => onChange(e.target.value)} className={inputCls} placeholder="120 mL, runny, rash…" />
+      <input value={value} onChange={(e) => onChange(e.target.value)} className={inputCls} placeholder={placeholder} />
     </Field>
   );
 }
@@ -58,21 +59,41 @@ export function DiaperChangedChip({ isOn, onToggle }: { isOn: boolean; onToggle:
   );
 }
 
-/** Photos are only held in memory here; they upload when Save is pressed, so cancelling leaves nothing in storage. */
-export function DeferredPhotos({ files, onChange }: { files: File[]; onChange: (next: File[]) => void }) {
+/**
+ * Photos are only held in memory here; they upload when Save is pressed, so cancelling leaves nothing in storage.
+ * With `limit`, the photos already on the entry count too: a counter ("3 / 10") shows, Add stops at the limit, and a
+ * selection that would go over keeps the first files that fit and says how many were skipped.
+ */
+export function DeferredPhotos({ files, onChange, limit }: { files: File[]; onChange: (next: File[]) => void; limit?: { otherCount: number } }) {
+  const [message, setMessage] = useState("");
+  const total = (limit?.otherCount ?? 0) + files.length;
+  const isFull = limit ? !canAddPhoto(total) : false;
+
+  function onPick(selected: File[]) {
+    if (!limit) { onChange([...files, ...selected]); return; }
+    const plan = planSelection(total, selected.length);
+    setMessage(plan.message ?? "");
+    onChange([...files, ...selected.slice(0, plan.accepted)]);
+  }
+
   return (
     <div className="space-y-2">
-      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border-2 border-dashed border-[#f0a6ba] bg-blush px-4 text-sm font-bold text-berry-ink">
-        <Icon name="photo" size={20} />Add photos
-        <input type="file" multiple accept="image/*" className="hidden"
-          onChange={(e) => { onChange([...files, ...Array.from(e.target.files ?? [])]); e.target.value = ""; }} />
-      </label>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className={`inline-flex min-h-11 items-center gap-2 rounded-full border-2 border-dashed px-4 text-sm font-bold ${
+          isFull ? "cursor-not-allowed border-edge bg-ground text-muted" : "cursor-pointer border-[#f0a6ba] bg-blush text-berry-ink"}`}>
+          <Icon name="photo" size={20} />Add photos
+          <input type="file" multiple accept="image/*" className="hidden" disabled={isFull}
+            onChange={(e) => { onPick(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
+        </label>
+        {limit && <span aria-live="polite" className={`text-[13px] font-bold ${isFull ? "text-berry-ink" : "text-muted"}`}>{photoCounterText(total)}</span>}
+      </div>
+      {message && <p role="status" className="text-[13px] font-bold text-berry-ink">{message}</p>}
       {files.length > 0 && (
         <ul className="space-y-1.5">
           {files.map((f, i) => (
             <li key={`${f.name}-${i}`} className="flex items-center justify-between gap-2 rounded-2xl border-2 border-edge bg-white py-1 pl-3 pr-1 text-xs font-semibold text-muted">
               <span className="min-w-0 truncate">{f.name}</span>
-              <button type="button" onClick={() => onChange(files.filter((_, j) => j !== i))} aria-label={`Remove ${f.name}`}
+              <button type="button" onClick={() => { setMessage(""); onChange(files.filter((_, j) => j !== i)); }} aria-label={`Remove ${f.name}`}
                 className="inline-flex size-11 flex-none items-center justify-center rounded-full text-muted hover:bg-ground">
                 <Icon name="x" size={18} />
               </button>

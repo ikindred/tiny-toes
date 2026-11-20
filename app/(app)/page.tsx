@@ -6,6 +6,7 @@ import { requireBaby, todayStr, nowHHMM } from "@/lib/baby";
 import { Card, ghostBtn, fmtDate, KindDot, type Kind } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { CardSkeleton } from "@/components/Skeletons";
+import EmptyNote from "@/components/EmptyNote";
 import { needsTime, usableTimes } from "@/lib/med-schedule";
 import { formatDoseTime } from "@/lib/notifications/windows";
 import { logDose } from "./actions";
@@ -41,7 +42,8 @@ async function TodayDetails() {
 
   return (
     <>
-      <Card title="Medications today" icon="pill" tone="mint">
+      {doses.length > 0 || needTime.length > 0 ? (
+        <Card title="Medications today" icon="pill" tone="mint">
         {needTime.map((m) => (
           <Link key={m.id} href={`/health/medications/${m.id}/edit`}
             className="flex min-h-11 items-center gap-2 rounded-2xl bg-butter px-3.5 text-[13px] font-extrabold text-[#6b4a00]">
@@ -82,27 +84,29 @@ async function TodayDetails() {
           </ul>
         )}
       </Card>
+      ) : <EmptyNote>No medications scheduled today.</EmptyNote>}
 
-      <Card title="Next appointments" icon="cal" tone="sky" right={<Link href="/calendar">All</Link>}>
-        {!appts.data?.length ? <p className="text-sm font-semibold text-muted">No upcoming appointments.</p> : (
-          <ul className="space-y-2 text-sm">
-            {appts.data.map((a) => (
-              <li key={a.id}>
-                <span className="font-extrabold">{a.title}</span>
-                <span className="font-semibold text-muted"> · {new Date(a.starts_at).toLocaleString("en-PH", { timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+      {appts.data && appts.data.length > 0 ? (
+        <Card title="Next appointments" icon="cal" tone="sky" right={<Link href="/calendar">All</Link>}>
+        <ul className="space-y-2 text-sm">
+          {appts.data.map((a) => (
+            <li key={a.id}>
+              <span className="font-extrabold">{a.title}</span>
+              <span className="font-semibold text-muted"> · {new Date(a.starts_at).toLocaleString("en-PH", { timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}</span>
+            </li>
+          ))}
+        </ul>
       </Card>
+      ) : <EmptyNote>No upcoming appointments.</EmptyNote>}
 
-      <Card title="Latest measurement" icon="ruler" tone="butter" right={<Link href="/growth">Growth</Link>}>
-        {!m ? <p className="text-sm font-semibold text-muted">No measurements yet.</p> : (
-          <p className="text-sm font-bold">{fmtDate(m.measured_on)} · {m.weight_kg ?? "–"} kg · {m.height_cm ?? "–"} cm · head {m.head_cm ?? "–"} cm</p>
-        )}
+      {m ? (
+        <Card title="Latest measurement" icon="ruler" tone="butter" right={<Link href="/growth">Growth</Link>}>
+        <p className="text-sm font-bold">{fmtDate(m.measured_on)} · {m.weight_kg ?? "–"} kg · {m.height_cm ?? "–"} cm · head {m.head_cm ?? "–"} cm</p>
       </Card>
+      ) : <EmptyNote>No measurements yet.</EmptyNote>}
 
-      <Card title="Recent diary" icon="diary" tone="lav" right={<Link href="/diary">Diary</Link>}>
+      {recent.data && recent.data.length > 0 ? (
+        <Card title="Recent diary" icon="diary" tone="lav" right={<Link href="/diary">Diary</Link>}>
         <ul className="space-y-2.5 text-sm">
           {(recent.data ?? []).map((e) => (
             <li key={e.id} className="flex items-center justify-between gap-2">
@@ -110,9 +114,9 @@ async function TodayDetails() {
               <span className="flex-none text-xs font-semibold text-muted">{fmtDate(e.entry_date)}</span>
             </li>
           ))}
-          {!recent.data?.length && <li className="font-semibold text-muted">Nothing yet. Add the first memory!</li>}
         </ul>
       </Card>
+      ) : <EmptyNote>No diary entries yet. Add the first memory!</EmptyNote>}
     </>
   );
 }

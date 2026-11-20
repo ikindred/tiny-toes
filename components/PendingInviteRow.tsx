@@ -11,7 +11,7 @@ import ConfirmActionButton from "./ConfirmActionButton";
 const IDLE: InviteState = { status: "idle" };
 type SentInvite = Extract<InviteState, { status: "sent" }>;
 
-/** One pending invitation: who, when, time left, plus Resend (rotates the link) and Revoke (confirm first). */
+/** One pending invitation: who, when, time left, plus Resend (rotates the link) and Cancel invite (confirm first). */
 export default function PendingInviteRow({ id, email, relationship, sentLabel, daysLeft, isExpired }: {
   id: string; email: string; relationship: string; sentLabel: string; daysLeft: number; isExpired: boolean;
 }) {
@@ -39,10 +39,10 @@ export default function PendingInviteRow({ id, email, relationship, sentLabel, d
           <input type="hidden" name="id" value={id} />
           <SubmitButton pendingLabel="Resending…" className={ghostBtn}>Resend</SubmitButton>
         </GuardedForm>
-        <ConfirmActionButton action={revokeInvite} data={{ id }} className={ghostBtn} confirmLabel="Revoke"
-          title="Revoke this invitation?"
+        <ConfirmActionButton action={revokeInvite} data={{ id }} className={ghostBtn} confirmLabel="Cancel invite"
+          title="Cancel this invitation?"
           message={`The link sent to ${email} will stop working. You can invite them again later.`}>
-          Revoke
+          Cancel invite
         </ConfirmActionButton>
       </div>
     </li>

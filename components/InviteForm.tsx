@@ -6,13 +6,14 @@ import { Field, inputCls } from "./ui";
 import GuardedForm from "./GuardedForm";
 import SubmitButton from "./SubmitButton";
 import CopyLinkPanel from "./CopyLinkPanel";
-import { RELATIONSHIPS } from "@/lib/invite-shared";
+import { DEFAULT_RELATIONSHIP, MAX_RELATIONSHIP_LABEL, RELATIONSHIPS, type Relationship } from "@/lib/relationship";
 
 const IDLE: InviteState = { status: "idle" };
 type SentInvite = Extract<InviteState, { status: "sent" }>;
 
 export default function InviteForm() {
   const [sent, setSent] = useState<SentInvite | null>(null);
+  const [relationship, setRelationship] = useState<Relationship>(DEFAULT_RELATIONSHIP);
 
   async function submit(formData: FormData): Promise<ActionResult> {
     const result = await sendInvite(IDLE, formData);
@@ -28,11 +29,15 @@ export default function InviteForm() {
           <input name="email" type="email" required autoComplete="off" placeholder="name@example.com" className={inputCls} />
         </Field>
         <Field label="Relationship">
-          <select name="relationship" required defaultValue="" className={inputCls}>
-            <option value="" disabled>Choose…</option>
+          <select name="relationship" required value={relationship} onChange={(e) => setRelationship(e.target.value as Relationship)} className={inputCls}>
             {RELATIONSHIPS.map((label) => <option key={label} value={label}>{label}</option>)}
           </select>
         </Field>
+        {relationship === "Other" && (
+          <Field label="Short label (optional)">
+            <input name="relationship_label" maxLength={MAX_RELATIONSHIP_LABEL} className={inputCls} placeholder="e.g. Nanny, Aunt" />
+          </Field>
+        )}
         <SubmitButton pendingLabel="Sending…">Send invite</SubmitButton>
       </GuardedForm>
       {sent && <CopyLinkPanel url={sent.url} message={sent.message} isEmailSent={sent.emailSent} />}

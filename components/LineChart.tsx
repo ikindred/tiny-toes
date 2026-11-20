@@ -17,7 +17,7 @@ export default function LineChart({ title, unit, points, color = "#c9356b" }: {
   return (
     <div className="space-y-0.5">
       <p className="text-xs font-extrabold text-muted">{title} ({unit})</p>
-      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${title} over time`}>
+      <svg viewBox={`0 0 ${W} ${H}`} className="w-full" role="img" aria-label={`${title} over time: ${points.map((p) => `${p.label} ${p.y} ${unit}`).join(", ")}`}>
         <line x1={P} y1={H - P} x2={W - P} y2={H - P} stroke="#f6e1d8" strokeWidth="2" strokeLinecap="round" />
         {points.length > 1 && <path d={area} fill={color} fillOpacity="0.13" />}
         {points.length > 1 && <path d={line} fill="none" stroke={color} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />}

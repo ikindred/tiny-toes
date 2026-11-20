@@ -6,7 +6,7 @@ import { overviewStats, buildRange } from "./analytics.ts";
 import { CREATE_KINDS, TILE_KINDS } from "./quick-log-form.ts";
 import {
   buildCreateFields, buildEditFields, buildSleepFields, createSubmitGuard, createUploadSession, editStateOf, planQuickLogCreate,
-  shortAgo, tileSubtitle, type LogFormState,
+  notePlaceholder, shortAgo, tileSubtitle, type LogFormState,
 } from "./quick-log-form.ts";
 
 const NOW = new Date("2026-11-20T05:13:00.000Z"); // 1:13 PM Manila
@@ -183,4 +183,11 @@ test("no code path creates a diaper_change row from the UI", () => {
   const sources = ["components", "app/(app)"].flatMap((dir) => readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((e) => e.isFile() && /\.tsx?$/.test(e.name)).map((e) => read(`${e.parentPath}/${e.name}`)));
   assert.equal(sources.some((s) => /value="diaper_change"|createLog\("diaper_change"|kind="diaper_change"/.test(s)), false);
+});
+
+test("each dialog suggests a note that fits it; milk does not suggest 'runny, rash'", () => {
+  assert.equal(notePlaceholder("milk"), "e.g. 3.5 oz");
+  for (const kind of ["pee", "poop", "feed", "diaper_change"] as const) assert.ok(notePlaceholder(kind).length > 0, kind);
+  assert.equal(/runny|rash|mL/.test(notePlaceholder("milk")), false);
+  assert.notEqual(notePlaceholder("pee"), notePlaceholder("feed"));
 });

@@ -1,10 +1,7 @@
 // Invite helpers with no Node or server imports, so client components can use them too.
 
-export const RELATIONSHIPS = ["Mother", "Father", "Guardian", "Other"] as const;
-export type Relationship = (typeof RELATIONSHIPS)[number];
-
-export const isRelationship = (value: string | null | undefined): value is Relationship =>
-  value != null && (RELATIONSHIPS as readonly string[]).includes(value);
+// The relationship list lives in relationship.ts (shared with onboarding and the Family page).
+export { RELATIONSHIPS, isRelationship, type Relationship } from "./relationship.ts";
 
 export const INVITE_TTL_DAYS = 7;
 export const MAX_PENDING_INVITES = 3;

@@ -6,6 +6,8 @@ import {
   type MilkBatchEvents, type Range,
 } from "@/lib/analytics";
 import { fetchAllPages } from "@/lib/paginate";
+import EmptyNote from "@/components/EmptyNote";
+import { NO_DATA_MESSAGE, feedingVisibility, overviewVisibility, sleepVisibility } from "@/lib/analytics-view";
 import { FetchProblem, MetricCard, Stat, StatGrid, TruncatedNote, shortDay } from "./parts";
 
 const ZONE = { timeZone: TZ, utcOffset: TZ_OFFSET };
@@ -30,15 +32,21 @@ export async function OverviewTab({ range }: { range: Range }) {
   if (logs.error || sleep.error) return <FetchProblem />;
   const o = overviewStats(logs.rows, sleep.rows, range, now, ZONE);
   const series = (s: typeof o.pee) => ({ total: count(s.total), perDay: s.perDay === undefined ? undefined : formatAverage(s.perDay), days: s.days, format: count });
+  const show = overviewVisibility(o);
+  // A card appears only when its metric has data; with nothing at all there is one note, not five zero cards.
+  if (show.isEmpty) return <><TruncatedNote counts={[logs.isTruncated ? logs.rows.length : 0]} /><EmptyNote>{NO_DATA_MESSAGE}</EmptyNote></>;
   return (
     <>
       <TruncatedNote counts={[logs.isTruncated ? logs.rows.length : 0, sleep.isTruncated ? sleep.rows.length : 0]} />
-      <MetricCard title="Pee" icon="drop" tone="sky" color="#2f7fb8" empty="No pee logged in this time." {...series(o.pee)} />
-      <MetricCard title="Poop" icon="poop" tone="butter" color="#a8741a" empty="No poop logged in this time." {...series(o.poop)} />
-      <MetricCard title="Feeds" icon="bottle" tone="blush" color="#c9356b" empty="No feeds logged in this time." {...series(o.feeds)} />
-      <MetricCard title="Diaper changes" icon="diaper" tone="mint" color="#2a7560" empty="No diaper changes logged in this time." {...series(o.diaperChanges)} />
-      <MetricCard title="Sleep" icon="moon" tone="lav" color="#5b3fa6" empty="No sleep logged in this time."
-        total={formatMinutes(o.sleep.totalMinutes)} perDay={o.sleep.perDayMinutes === undefined ? undefined : formatMinutes(o.sleep.perDayMinutes)} days={o.sleep.days} format={formatMinutes} />
+      {show.pee && <MetricCard title="Pee" icon="drop" tone="sky" color="#2f7fb8" {...series(o.pee)} />}
+      {show.poop && <MetricCard title="Poop" icon="poop" tone="butter" color="#a8741a" {...series(o.poop)} />}
+      {show.feeds && <MetricCard title="Feeds" icon="bottle" tone="blush" color="#c9356b" {...series(o.feeds)} />}
+      {show.diaperChanges && <MetricCard title="Diaper changes" icon="diaper" tone="mint" color="#2a7560" {...series(o.diaperChanges)} />}
+      {show.sleep && (
+        <MetricCard title="Sleep" icon="moon" tone="lav" color="#5b3fa6"
+          total={formatMinutes(o.sleep.totalMinutes)} perDay={o.sleep.perDayMinutes === undefined ? undefined : formatMinutes(o.sleep.perDayMinutes)}
+          days={o.sleep.days} format={formatMinutes} />
+      )}
     </>
   );
 }
@@ -66,43 +74,47 @@ export async function FeedingTab({ range }: { range: Range }) {
 
   const f = feedingStats(feeds.rows, range, ZONE);
   const m = milkStats([...batches.values()], range, ZONE);
-  const handled = m.finished + m.leftover + m.discarded;
+  const show = feedingVisibility(f, m);
+  const note = <TruncatedNote counts={[feeds.isTruncated ? feeds.rows.length : 0, events.isTruncated ? events.rows.length : 0]} />;
+  if (show.isEmpty) return <>{note}<EmptyNote>{NO_DATA_MESSAGE}</EmptyNote></>;
   return (
     <>
-      <TruncatedNote counts={[feeds.isTruncated ? feeds.rows.length : 0, events.isTruncated ? events.rows.length : 0]} />
-      <MetricCard title="Feeds" icon="bottle" tone="blush" color="#c9356b" empty="No feeds logged in this time."
-        total={count(f.feeds.total)} perDay={f.feeds.perDay === undefined ? undefined : formatAverage(f.feeds.perDay)} days={f.feeds.days} format={count} />
-      <Card title="Time between feeds" icon="clock" tone="sky">
-        <Stat label="Average gap" value={formatMinutes(f.averageGapMinutes)}
-          hint={f.averageGapMinutes === null ? "Needs at least two feeds in this time." : undefined} />
-      </Card>
-      <Card title="Milk used on feeds" icon="milk" tone="mint">
-        {f.feeds.total === 0 ? <p className="text-sm font-semibold text-muted">No feeds logged in this time.</p> : (
+      {note}
+      {show.feeds && (
+        <MetricCard title="Feeds" icon="bottle" tone="blush" color="#c9356b" total={count(f.feeds.total)}
+          perDay={f.feeds.perDay === undefined ? undefined : formatAverage(f.feeds.perDay)} days={f.feeds.days} format={count} />
+      )}
+      {show.gap && (
+        <Card title="Time between feeds" icon="clock" tone="sky">
+          <Stat label="Average gap" value={formatMinutes(f.averageGapMinutes)} />
+        </Card>
+      )}
+      {show.linked && (
+        <Card title="Milk used on feeds" icon="milk" tone="mint">
           <StatGrid>
             <Stat label="With milk" value={count(f.linked)} hint={formatPercent(f.linkedShare)} />
             <Stat label="Without milk" value={count(f.unlinked)} hint="Skipped or not recorded" />
           </StatGrid>
-        )}
-      </Card>
-      <MetricCard title="Milk batches pumped" icon="milk" tone="lav" color="#5b3fa6" empty="No milk batches pumped in this time."
-        total={count(m.pumped.total)} perDay={m.pumped.perDay === undefined ? undefined : formatAverage(m.pumped.perDay)} days={m.pumped.days} format={count} />
-      <Card title="What happened to the milk" icon="bottle" tone="butter">
-        {handled === 0 && m.firstUseCount === 0 ? (
-          <p className="text-sm font-semibold text-muted">No milk was finished, left over or discarded in this time.</p>
-        ) : (
-          <>
-            <StatGrid>
-              <Stat label="Finished" value={count(m.finished)} />
-              <Stat label="Leftover" value={count(m.leftover)} />
-              <Stat label="Discarded" value={count(m.discarded)} hint="Expired or thrown away" />
-              <Stat label="Wasted" value={count(m.wasted)} hint="Discarded without being fed" />
-            </StatGrid>
-            <Stat label="Average time from pump to first use" value={formatMinutes(m.averagePumpToUseMinutes)}
-              hint={m.firstUseCount === 0 ? "No batch was first used in this time." : plural(m.firstUseCount, "batch")} />
-            <p className="text-xs font-semibold text-muted">Counted by batch, on the day each step happened. A batch can be both leftover and finished.</p>
-          </>
-        )}
-      </Card>
+        </Card>
+      )}
+      {show.pumped && (
+        <MetricCard title="Milk batches pumped" icon="milk" tone="lav" color="#5b3fa6" total={count(m.pumped.total)}
+          perDay={m.pumped.perDay === undefined ? undefined : formatAverage(m.pumped.perDay)} days={m.pumped.days} format={count} />
+      )}
+      {show.milkOutcomes && (
+        <Card title="What happened to the milk" icon="bottle" tone="butter">
+          <StatGrid>
+            <Stat label="Finished" value={count(m.finished)} />
+            <Stat label="Leftover" value={count(m.leftover)} />
+            <Stat label="Discarded" value={count(m.discarded)} hint="Expired or thrown away" />
+            <Stat label="Wasted" value={count(m.wasted)} hint="Discarded without being fed" />
+          </StatGrid>
+          {m.firstUseCount > 0 && (
+            <Stat label="Average time from pump to first use" value={formatMinutes(m.averagePumpToUseMinutes)} hint={plural(m.firstUseCount, "batch")} />
+          )}
+          <p className="text-xs font-semibold text-muted">Counted by batch, on the day each step happened. A batch can be both leftover and finished.</p>
+        </Card>
+      )}
     </>
   );
 }
@@ -115,13 +127,12 @@ export async function SleepTab({ range }: { range: Range }) {
     .order("started_at", { ascending: false }).order("id", { ascending: false }).range(from, to));
   if (sessions.error) return <FetchProblem />;
   const s = sleepTab(sessions.rows, range, now, ZONE);
+  if (sleepVisibility(s).isEmpty) return <><TruncatedNote counts={[sessions.isTruncated ? sessions.rows.length : 0]} /><EmptyNote>{NO_DATA_MESSAGE}</EmptyNote></>;
   return (
     <>
       <TruncatedNote counts={[sessions.isTruncated ? sessions.rows.length : 0]} />
       <Card title="Sleep per day" icon="moon" tone="lav">
-        {s.hasData
-          ? <BarChart title="Sleep" days={s.days} color="#5b3fa6" format={formatMinutes} shortDay={shortDay} />
-          : <p className="text-sm font-semibold text-muted">No sleep logged in this time. Start a sleep from Quick notes to see it here.</p>}
+        <BarChart title="Sleep" days={s.days} color="#5b3fa6" format={formatMinutes} shortDay={shortDay} />
         <StatGrid>
           <Stat label="Total" value={formatMinutes(s.stats.totalMinutes)} />
           {s.stats.averageMinutesPerDay !== undefined && <Stat label="Average per day" value={formatMinutes(s.stats.averageMinutesPerDay)} />}

@@ -4,19 +4,19 @@ import LogSheet from "./LogSheet";
 import { DeferredPhotos, DiaperChangedChip, NoteField, TimeField } from "./LogFields";
 import ExistingPhotos, { type ExistingPhoto } from "./ExistingPhotos";
 import FeedMilkPicker from "./FeedMilkPicker";
-import MilkFields from "./MilkFields";
+import MilkFields, { MilkGuidanceNote } from "./MilkFields";
 import MilkHelpSheet from "./MilkHelpSheet";
-import ConfirmActionButton from "./ConfirmActionButton";
+import InlineDelete from "./InlineDelete";
 import { Icon, type IconName } from "./icons";
-import { ghostBtn } from "./ui";
 import { useGuardedAction } from "./pending";
 import { clockLabel, type MilkLocation, type MilkType } from "@/lib/milk";
 import { isDiaperTaggable } from "@/lib/diaper";
 import {
-  buildCreateFields, buildEditFields, buildSleepFields, createSubmitGuard, createUploadSession, editStateOf,
+  buildCreateFields, buildEditFields, buildSleepFields, createSubmitGuard, createUploadSession, editStateOf, notePlaceholder,
   type DialogKind, type EditKind, type LogFormState,
 } from "@/lib/quick-log-form";
 import { removePhotos, uploadPhoto } from "@/lib/upload-photo";
+import { DELETE_NOTE_QUESTION } from "@/lib/delete-flow";
 import { addMilkLog, deleteQuickLog, updateQuickLog } from "@/app/(app)/actions";
 import { createFeed, createPee, createPoop } from "@/app/(app)/logActions";
 import { startSleep, wakeUp } from "@/app/(app)/sleepActions";
@@ -107,14 +107,17 @@ export default function LogDialog(props: LogDialogProps) {
 
   return (
     <LogSheet title={title} icon={<Icon name={isSleep ? "moon" : meta.icon} size={22} />} onClose={() => void cancel()}
-      onSubmit={onSubmit} isSaving={isSaving} error={error}>
-      {kind === "milk" && !isEdit && <div className="-mt-2 flex justify-end"><MilkHelpSheet /></div>}
+      onSubmit={onSubmit} isSaving={isSaving} error={error}
+      headerAction={kind === "milk" && !isEdit ? <MilkHelpSheet /> : undefined}
+      footerExtra={props.mode === "edit" ? (
+        <InlineDelete action={deleteQuickLog} data={{ id: props.target.id }} question={DELETE_NOTE_QUESTION} onDeleted={onClose} />
+      ) : undefined}>
       {kind === "milk" && !isEdit && (
         <MilkFields type={milkType} location={milkLocation} onTypeChange={onMilkTypeChange} onLocationChange={setMilkLocation} />
       )}
       <TimeField label={timeLabel} value={form.loggedAt} isEdit={isEdit} timeZone={timeZone}
         onChange={(next) => patch({ loggedAt: next, isTimeEdited: true })} />
-      {!isSleep && <NoteField value={form.note} onChange={(note) => patch({ note })} />}
+      {!isSleep && <NoteField value={form.note} onChange={(note) => patch({ note })} placeholder={notePlaceholder(kind)} />}
       {isDiaperTaggable(kind) && <DiaperChangedChip isOn={form.isDiaperChanged} onToggle={() => patch({ isDiaperChanged: !form.isDiaperChanged })} />}
       {kind === "feed" && (
         <FeedMilkPicker linkedSummary={props.mode === "edit" ? props.target.milk_link_summary ?? null : null} timeZone={timeZone} />
@@ -123,13 +126,7 @@ export default function LogDialog(props: LogDialogProps) {
         <ExistingPhotos photos={props.target.photos} name="removed_unused" onChange={setRemoved} />
       )}
       {!isSleep && <DeferredPhotos files={files} onChange={setFiles} />}
-      {props.mode === "edit" && (
-        <ConfirmActionButton action={deleteQuickLog} data={{ id: props.target.id }} className={`${ghostBtn} gap-1.5`} ariaLabel={`Delete ${meta.title} log`}
-          title={`Delete this ${meta.title.toLowerCase()} log?`}
-          message="The log and any photos on it will be removed. This can't be undone.">
-          <Icon name="trash" size={16} />Delete
-        </ConfirmActionButton>
-      )}
+      {kind === "milk" && !isEdit && <MilkGuidanceNote />}
     </LogSheet>
   );
 }

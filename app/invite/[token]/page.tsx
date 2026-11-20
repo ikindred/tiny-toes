@@ -9,6 +9,7 @@ import Logo from "@/components/Logo";
 import { Card, btnCls, ghostBtn } from "@/components/ui";
 import SignOutButton from "@/components/SignOutButton";
 import AcceptForm from "./AcceptForm";
+import { relationshipText } from "@/lib/relationship";
 
 interface InvitePreview {
   status: "pending" | "invalid";
@@ -16,6 +17,7 @@ interface InvitePreview {
   baby_name?: string;
   inviter_name?: string;
   relationship?: string;
+  relationship_label?: string;
   email?: string;
 }
 
@@ -29,6 +31,7 @@ function parsePreview(data: unknown): InvitePreview | null {
     baby_name: typeof row.baby_name === "string" ? row.baby_name : undefined,
     inviter_name: typeof row.inviter_name === "string" ? row.inviter_name : undefined,
     relationship: typeof row.relationship === "string" ? row.relationship : undefined,
+    relationship_label: typeof row.relationship_label === "string" ? row.relationship_label : undefined,
     email: typeof row.email === "string" ? row.email : undefined,
   };
 }
@@ -71,7 +74,7 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   if (preview.status !== "pending") return <InvalidInvite />;
 
   const babyName = preview.baby_name ?? "the baby";
-  const summary = `${preview.inviter_name ?? "A parent"} invited you to join ${babyName}'s diary as ${preview.relationship ?? "a parent"}.`;
+  const summary = `${preview.inviter_name ?? "A parent"} invited you to join ${babyName}'s diary as ${relationshipText(preview.relationship, preview.relationship_label)}.`;
   const invitedEmail = preview.email ?? "";
 
   const { data: { user } } = await supabase.auth.getUser();
@@ -116,7 +119,8 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
     <Shell>
       <Card title={`Join ${babyName}'s diary`} icon="heart" tone="blush">
         <p className="text-sm font-semibold leading-relaxed">{summary}</p>
-        <AcceptForm token={token} babyName={babyName} defaultName={defaultName} />
+        <AcceptForm token={token} babyName={babyName} defaultName={defaultName}
+          invitedRelationship={preview.relationship} invitedLabel={preview.relationship_label} />
       </Card>
     </Shell>
   );

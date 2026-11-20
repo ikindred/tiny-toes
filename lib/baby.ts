@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { dateInZone, formatAge } from "@/lib/age";
 
-export type Baby = { id: string; name: string; birth_date: string; invite_code: string; avatar_path: string | null };
+export type Baby = { id: string; name: string; birth_date: string; invite_code: string; avatar_path: string | null; created_by: string };
 
 export const TZ = process.env.APP_TZ || "Asia/Manila";
 /** UTC offset matching TZ (Asia/Manila is UTC+8, no DST); used to read local input as an instant. */
@@ -59,7 +59,7 @@ async function readUser(supabase: Supabase): Promise<SessionUser | null> {
 async function readBaby(supabase: Supabase, userId: string): Promise<Baby | null> {
   const { data } = await supabase
     .from("baby_members")
-    .select("babies(id,name,birth_date,invite_code,avatar_path)")
+    .select("babies(id,name,birth_date,invite_code,avatar_path,created_by)")
     .eq("user_id", userId)
     .limit(1);
   return (data?.[0] as unknown as { babies: Baby } | undefined)?.babies ?? null;

@@ -7,25 +7,27 @@ import { inputCls, Card, Field } from "@/components/ui";
 import Logo from "@/components/Logo";
 import SignOutButton from "@/components/SignOutButton";
 import ReloadOnRestore from "@/components/ReloadOnRestore";
+import { DEFAULT_RELATIONSHIP } from "@/lib/relationship";
 
 async function createBaby(f: FormData): Promise<ActionResult> {
   "use server";
   return runAction(async () => {
     const supabase = await createClient();
     const { error } = await supabase.rpc("create_baby", {
-      p_name: String(f.get("name")), p_birth: String(f.get("birth")), p_display: String(f.get("me") || "Parent"),
+      p_name: String(f.get("name")), p_birth: String(f.get("birth")), p_display: DEFAULT_RELATIONSHIP,
     });
     if (error) throw new Error(error.message);
-    redirect("/");
+    // The next step asks how they are related to the baby and confirms their name.
+    redirect("/onboarding/relation");
   });
 }
 async function joinBaby(f: FormData): Promise<ActionResult> {
   "use server";
   return runAction(async () => {
     const supabase = await createClient();
-    const { error } = await supabase.rpc("join_baby", { p_code: String(f.get("code")), p_display: String(f.get("me") || "Parent") });
+    const { error } = await supabase.rpc("join_baby", { p_code: String(f.get("code")), p_display: DEFAULT_RELATIONSHIP });
     if (error) throw new Error(error.message);
-    redirect("/");
+    redirect("/onboarding/relation");
   });
 }
 
@@ -49,14 +51,12 @@ export default async function Onboarding() {
         <GuardedForm action={createBaby} className="space-y-3">
           <Field label="Baby's name"><input name="name" required className={inputCls} /></Field>
           <Field label="Birth date"><input name="birth" type="date" required className={inputCls} /></Field>
-          <Field label="Your name (shown on entries)"><input name="me" className={inputCls} placeholder="Mama / Papa" /></Field>
           <SubmitButton>Create</SubmitButton>
         </GuardedForm>
       </Card>
       <Card title="Or join with an invite code" icon="plus" tone="mint">
         <GuardedForm action={joinBaby} className="space-y-3">
           <Field label="Invite code"><input name="code" required className={inputCls} /></Field>
-          <Field label="Your name"><input name="me" className={inputCls} /></Field>
           <SubmitButton>Join</SubmitButton>
         </GuardedForm>
       </Card>

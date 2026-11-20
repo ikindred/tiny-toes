@@ -6,9 +6,10 @@ import { getAppUrl } from "@/lib/app-url";
 import { generateToken, hashToken } from "@/lib/invite-token";
 import { buildInviteEmail } from "@/lib/invite-email";
 import { isValidEmail } from "@/lib/email-text";
-import {
-  RESEND_COOLDOWN_MS, inviteErrorMessage, inviteExpiryFrom, inviteUrl, isRelationship, normalizeEmail,
-} from "@/lib/invite-shared";
+import { RESEND_COOLDOWN_MS, inviteErrorMessage, inviteExpiryFrom, inviteUrl, normalizeEmail } from "@/lib/invite-shared";
+import { runAction, type ActionResult } from "@/lib/action-result";
+import { canEditMember, removeDecision, removeErrorMessage } from "@/lib/family";
+import { normalizeRelationship } from "@/lib/relationship";
 
 export type InviteState =
   | { status: "idle" }
@@ -43,9 +44,14 @@ async function deliver(args: {
 export async function sendInvite(_: InviteState, f: FormData): Promise<InviteState> {
   const { supabase, user, baby } = await requireBaby();
   const email = normalizeEmail(String(f.get("email") ?? ""));
-  const relationship = String(f.get("relationship") ?? "");
   if (!isValidEmail(email)) return fail("Enter a valid email address.");
-  if (!isRelationship(relationship)) return fail("Choose how this person is related to the baby.");
+  let invited;
+  try {
+    invited = normalizeRelationship(String(f.get("relationship") ?? ""), String(f.get("relationship_label") ?? ""));
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : "Choose how this person is related to the baby.");
+  }
+  const relationship = invited.relationship;
 
   const { data: isMember, error: memberError } = await supabase.rpc("email_is_member", { p_baby: baby.id, p_email: email });
   if (memberError) return fail("Couldn't check the family list. Please try again.");
@@ -54,12 +60,12 @@ export async function sendInvite(_: InviteState, f: FormData): Promise<InviteSta
   // The raw token lives only in memory, the link and the email; the database gets its hash.
   const token = generateToken();
   const { error } = await supabase.from("invitations").insert({
-    baby_id: baby.id, email, relationship, token_hash: hashToken(token),
+    baby_id: baby.id, email, relationship, relationship_label: invited.label, token_hash: hashToken(token),
   });
   if (error) return fail(inviteErrorMessage(error));
 
   const url = inviteUrl(await getAppUrl(), token);
-  const sent = await deliver({ to: email, inviter: await inviterName(supabase, baby.id, user.id), babyName: baby.name, relationship, url });
+  const sent = await deliver({ to: email, inviter: await inviterName(supabase, baby.id, user.id), babyName: baby.name, relationship: invited.label ?? relationship, url });
   revalidatePath("/family");
   return { status: "sent", url, email, ...sent };
 }
@@ -101,4 +107,44 @@ export async function revokeInvite(f: FormData): Promise<void> {
   if (error) throw new Error(error.message);
   if (!data?.length) throw new Error("This invitation is no longer pending.");
   revalidatePath("/family");
+}
+
+const MAX_NAME = 60;
+
+/** Saves a member's name and relationship: your own, or anyone's if you are the owner. The database enforces the same rule. */
+export async function updateMember(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, user, baby } = await requireBaby();
+    const targetId = String(f.get("user_id") ?? "");
+    if (!canEditMember({ actorId: user.id, ownerId: baby.created_by, targetId })) {
+      throw new Error("You can only edit your own details.");
+    }
+    const name = String(f.get("display_name") ?? "").trim();
+    if (!name) throw new Error("Enter a name.");
+    if (name.length > MAX_NAME) throw new Error(`Keep the name to ${MAX_NAME} characters or fewer.`);
+    const value = normalizeRelationship(String(f.get("relationship") ?? ""), String(f.get("relationship_label") ?? ""));
+
+    const { data, error } = await supabase.from("baby_members")
+      .update({ display_name: name, relationship: value.relationship, relationship_label: value.label })
+      .eq("baby_id", baby.id).eq("user_id", targetId).select("user_id");
+    if (error) throw new Error("Couldn't save these details. Please try again.");
+    if (!data?.length) throw new Error("Couldn't save: that person may no longer be in the family.");
+    revalidatePath("/family");
+  });
+}
+
+/** Removes a member (the owner removes others; nobody removes the owner or the last member). Their notes stay in the diary. */
+export async function removeMember(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase, user, baby } = await requireBaby();
+    const targetId = String(f.get("user_id") ?? "");
+    const { count, error: countError } = await supabase.from("baby_members").select("user_id", { count: "exact", head: true }).eq("baby_id", baby.id);
+    if (countError) throw new Error("Couldn't check the family list. Please try again.");
+    const decision = removeDecision({ actorId: user.id, ownerId: baby.created_by, targetId, memberCount: count ?? 0 });
+    if (!decision.ok) throw new Error(decision.message);
+
+    const { error } = await supabase.rpc("remove_member", { p_baby: baby.id, p_user: targetId });
+    if (error) throw new Error(removeErrorMessage(error));
+    revalidatePath("/family");
+  });
 }

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { Icon, type IconName } from "./icons";
 import Sheet from "./Sheet";
 import SignOutButton from "./SignOutButton";
-import { ghostBtn } from "./ui";
+import CopyButton from "./CopyButton";
 
 const LINKS: { href: string; label: string; icon: IconName }[] = [
   { href: "/analytics", label: "Analytics", icon: "chart" },
@@ -17,18 +17,6 @@ const ROW = "flex min-h-12 items-center gap-3 rounded-full px-4 text-[15px] font
 /** Phones and tablets: one menu button that holds the links, sign out, and the invite code with a copy button. */
 export default function HeaderMenu({ inviteCode }: { inviteCode: string }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [isCopied, setIsCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(inviteCode);
-      setIsCopied(true);
-      setTimeout(() => setIsCopied(false), 2000);
-    } catch {
-      setIsCopied(false);
-    }
-  }
-
   return (
     <div className="lg:hidden">
       <button type="button" onClick={() => setIsOpen(true)} aria-label="Menu" aria-haspopup="dialog"
@@ -48,13 +36,12 @@ export default function HeaderMenu({ inviteCode }: { inviteCode: string }) {
             <p className="text-xs font-bold text-[#6b4a00]">Invite code</p>
             <div className="flex items-center justify-between gap-2">
               <span className="min-w-0 break-all font-display text-lg font-semibold text-[#6b4a00]">{inviteCode}</span>
-              <button type="button" onClick={() => void copy()} className={`${ghostBtn} flex-none gap-1.5`}>
-                <Icon name={isCopied ? "check" : "clip"} size={16} />{isCopied ? "Copied" : "Copy"}
-              </button>
+              <CopyButton text={inviteCode} label="Copy" ariaLabel="Copy invite code" />
             </div>
           </div>
-          <div className="px-2">
-            <SignOutButton variant="link" className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-muted underline disabled:opacity-60" />
+          {/* Last, and set apart by a divider and space, so it isn't tapped by accident while navigating. */}
+          <div className="mt-2 border-t-2 border-edge pt-4">
+            <SignOutButton variant="outline" />
           </div>
         </Sheet>
       )}

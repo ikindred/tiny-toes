@@ -162,3 +162,17 @@ export function tileSubtitle(
   if (!tile.lastAt) return "none yet";
   return nowMs === null ? "" : shortAgo(new Date(tile.lastAt).getTime(), nowMs);
 }
+
+// ---- Note hints ----
+
+const NOTE_PLACEHOLDERS: Record<EditKind, string> = {
+  milk: "e.g. 3.5 oz",
+  feed: "e.g. 120 mL, left side",
+  pee: "e.g. very wet, strong smell",
+  poop: "e.g. runny, yellow, rash",
+  diaper_change: "e.g. cream applied",
+  sleep: "",
+};
+
+/** The Note field's hint for each dialog, so milk doesn't suggest "runny, rash". */
+export const notePlaceholder = (kind: EditKind): string => NOTE_PLACEHOLDERS[kind] ?? "Add a note";

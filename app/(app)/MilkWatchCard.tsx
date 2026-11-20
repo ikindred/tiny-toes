@@ -1,4 +1,5 @@
 import Link from "next/link";
+import EmptyNote from "@/components/EmptyNote";
 import type { createClient } from "@/lib/supabase/server";
 import { TZ, TZ_OFFSET, fmtLogTime, signUrls, type Baby } from "@/lib/baby";
 import { Card } from "@/components/ui";
@@ -51,6 +52,8 @@ export default async function MilkWatchCard({ supabase, baby }: {
     );
   }
   const { live, open, stash, recentlyClosed } = view;
+  // With nothing open and nothing recently closed there is no card: one friendly line instead.
+  if (live.length === 0 && recentlyClosed.length === 0) return <EmptyNote>No open milk. Tap Milk above to add a batch.</EmptyNote>;
   const urls = await signUrls(supabase, [...live, ...recentlyClosed].flatMap((l) => l.photo_paths));
 
   const renderItem = (l: MilkLogWithEvents) => (
@@ -60,7 +63,6 @@ export default async function MilkWatchCard({ supabase, baby }: {
         type={l.milk_type}
         events={(l.milk_events ?? []).filter((e) => !e.voided_at).map((e) => ({ kind: e.kind, at: e.at, fromFeed: e.note === "feed" }))}
         discardBy={l.discard_by}
-        discardLabel={fmtLogTime(l.discard_by)}
         useByLabel={shortDate(l.discard_by)}
         timeZone={TZ}
         utcOffset={TZ_OFFSET}

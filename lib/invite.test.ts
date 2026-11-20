@@ -117,7 +117,7 @@ test("database limits and duplicates map to clear text", () => {
 });
 
 test("relationship labels and invite URLs", () => {
-  for (const label of ["Mother", "Father", "Guardian", "Other"]) assert.equal(isRelationship(label), true);
+  for (const label of ["Mother", "Father", "Parent", "Guardian", "Other"]) assert.equal(isRelationship(label), true);
   for (const bad of ["mother", "Aunt", "", null, undefined]) assert.equal(isRelationship(bad), false, String(bad));
   assert.equal(inviteUrl("https://app.example.com/", "tok"), "https://app.example.com/invite/tok");
   assert.equal(inviteUrl("http://localhost:3000", "tok"), "http://localhost:3000/invite/tok");

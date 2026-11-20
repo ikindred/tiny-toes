@@ -12,7 +12,7 @@ import { useBeginPending } from "./pending";
  * `next` (an invite path) sends the user back there after signing out; the route validates it.
  */
 export default function SignOutButton({ next, variant = "button", className }: {
-  next?: string; variant?: "button" | "link"; className?: string;
+  next?: string; variant?: "button" | "outline"; className?: string;
 }) {
   const [isSigningOut, setIsSigningOut] = useState(false);
   const begin = useBeginPending();
@@ -29,15 +29,16 @@ export default function SignOutButton({ next, variant = "button", className }: {
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
-  const buttonCls = variant === "link"
-    ? (className ?? "inline-flex min-h-11 items-center gap-1.5 px-2 text-xs font-semibold text-muted underline disabled:opacity-60")
+  // "outline" is the navigation one: a clear secondary button (no underline, visible hover and keyboard focus).
+  const buttonCls = variant === "outline"
+    ? `inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full border-2 border-edge bg-white px-4 text-sm font-bold text-ink transition-colors hover:border-[#e6c3b6] hover:bg-ground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-berry disabled:opacity-60 ${className ?? ""}`
     : `${ghostBtn} gap-2 disabled:opacity-60`;
 
   return (
     <form action="/auth/signout" method="post" onSubmit={() => { setIsSigningOut(true); release.current = begin(); }}>
       {next && <input type="hidden" name="next" value={next} />}
       <button disabled={isSigningOut} className={buttonCls}>
-        {isSigningOut ? <Spinner /> : variant === "button" && <Icon name="logout" size={18} />}
+        {isSigningOut ? <Spinner /> : <Icon name="logout" size={18} />}
         {isSigningOut ? "Signing out…" : "Sign out"}
       </button>
     </form>

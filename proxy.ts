@@ -24,7 +24,9 @@ export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
   // Invite links must open while signed out: the invitee signs up or signs in from that page.
   // /api/cron/ is called by pg_cron with no session; the route itself requires the bearer CRON_SECRET.
-  const isPublic = path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/invite/") || path.startsWith("/api/cron/");
+  // /dev/ is the layout-overflow harness (fixtures only); it exists in development and 404s in production.
+  const isDevHarness = process.env.NODE_ENV !== "production" && path.startsWith("/dev/");
+  const isPublic = isDevHarness || path.startsWith("/login") || path.startsWith("/auth") || path.startsWith("/invite/") || path.startsWith("/api/cron/");
   if (!user && !isPublic) {
     return NextResponse.redirect(new URL("/login", request.url));
   }

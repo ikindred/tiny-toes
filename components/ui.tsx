@@ -105,8 +105,21 @@ export function Polaroids({ urls }: { urls: string[] }) {
 }
 
 /** Small square photo links (tap to open full size). */
-export function Thumbs({ urls }: { urls: string[] }) {
+/** Photo thumbnails. `isLink={false}` renders plain images, for use inside another button (a tappable row). */
+export function Thumbs({ urls, isLink = true }: { urls: string[]; isLink?: boolean }) {
   if (!urls.length) return null;
+  if (!isLink) {
+    return (
+      <span className="flex flex-wrap gap-1.5">
+        {urls.map((u) => (
+          <span key={u} className="block size-11 overflow-hidden rounded-xl border-2 border-edge bg-white">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={u} alt="" className="size-full object-cover" />
+          </span>
+        ))}
+      </span>
+    );
+  }
   return (
     <span className="flex flex-wrap gap-1.5">
       {urls.map((u) => (
@@ -125,3 +138,8 @@ export function fmtDate(d: string) {
     month: "short", day: "numeric", year: "numeric",
   });
 }
+
+/** A page section heading (Medications, Doctor notes…): one size and spacing everywhere, spanning both columns. */
+export const SectionHeading = ({ children }: { children: ReactNode }) => (
+  <h2 className="px-1.5 pt-1 font-display text-xl font-semibold md:col-span-2">{children}</h2>
+);

@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { requireBabyFresh as requireBaby, TZ_OFFSET } from "@/lib/baby";
+import { requireBabyFresh as requireBaby, TZ_OFFSET, todayStr } from "@/lib/baby";
 import { isOwnPath, removeStorageFiles, updateRowWithPhotos } from "@/lib/photos";
 import type { MilkResult } from "@/lib/milk";
 import { assertNotFuture } from "@/lib/milk-time";
@@ -11,14 +11,13 @@ import { parseFeedMilkForm, type FeedMilkOption } from "@/lib/feed-milk";
 import { listFeedMilkOptions, loadMilkHistory, checkMilkLinksBeforeDelete, saveFeedMilk } from "@/lib/feed-milk-server";
 import { diaperChangedFromEditForm } from "@/lib/diaper";
 import { parseMedicationSchedule } from "@/lib/med-schedule";
+import { parseAppointmentForm } from "@/lib/appointments";
+import { parseMeasurementForm } from "@/lib/growth";
+import { checkPhotoTotal } from "@/lib/photo-limit";
 
 const s = (f: FormData, k: string) => {
   const v = f.get(k);
   return typeof v === "string" && v.trim() ? v.trim() : null;
-};
-const n = (f: FormData, k: string) => {
-  const v = s(f, k);
-  return v === null || isNaN(Number(v)) ? null : Number(v);
 };
 const arr = (f: FormData, k: string): string[] => {
   try { const v = JSON.parse(s(f, k) || "[]"); return Array.isArray(v) ? v.filter((x) => typeof x === "string") : []; }
@@ -32,9 +31,13 @@ export async function addEntry(f: FormData): Promise<ActionResult> {
     const title = s(f, "title");
     if (!title) return;
     const kind = ["moment", "milestone", "concern"].includes(s(f, "kind") || "") ? s(f, "kind") : "moment";
+    // Only this baby's files, and at most the per-entry limit (the database has the same guard).
+    const photoPaths = arr(f, "photos").filter((p) => isOwnPath(baby.id, p));
+    const total = checkPhotoTotal({ before: 0, removed: 0, added: photoPaths.length });
+    if (!total.ok) throw new Error(total.message);
     const { error } = await supabase.from("entries").insert({
       baby_id: baby.id, kind, title, body: s(f, "body"),
-      entry_date: s(f, "entry_date") || undefined, photo_paths: arr(f, "photos"),
+      entry_date: s(f, "entry_date") || undefined, photo_paths: photoPaths,
     });
     must(error); revalidatePath("/diary"); revalidatePath("/");
   });
@@ -69,6 +72,9 @@ export async function updateEntry(f: FormData): Promise<ActionResult> {
     const removed = arr(f, "removed").filter((p) => existing.includes(p) && isOwnPath(p));
     const added = arr(f, "photos").filter((p) => isOwnPath(p) && !existing.includes(p));
     const photoPaths = [...existing.filter((p) => !removed.includes(p)), ...added];
+    // An entry may not end up over the limit; one that is already over it may only shrink.
+    const total = checkPhotoTotal({ before: existing.length, removed: removed.length, added: added.length });
+    if (!total.ok) throw new Error(total.message);
 
     const { data: updated, error } = await supabase.from("entries")
       .update({ kind, title, body: s(f, "body"), entry_date: entryDate, photo_paths: photoPaths })
@@ -81,8 +87,8 @@ export async function updateEntry(f: FormData): Promise<ActionResult> {
       const { error: removeError } = await supabase.storage.from("baby-media").remove(removed);
       if (removeError) console.error("updateEntry: orphaned files after save", removed, removeError.message);
     }
-    revalidatePath("/diary"); revalidatePath("/");
-    redirect("/diary");
+    revalidatePath("/diary"); revalidatePath(`/diary/${id}`); revalidatePath("/");
+    redirect(`/diary/${id}`);
   });
 }
 
@@ -92,7 +98,7 @@ export async function toggleResolved(f: FormData): Promise<ActionResult> {
     const id = s(f, "id"); if (!id) return;
     const resolved = s(f, "resolved") === "true";
     must((await supabase.from("entries").update({ resolved: !resolved }).eq("id", id)).error);
-    revalidatePath("/diary");
+    revalidatePath("/diary"); revalidatePath(`/diary/${id}`);
   });
 }
 
@@ -126,12 +132,9 @@ export async function deleteRow(f: FormData): Promise<ActionResult> {
 export async function addMeasurement(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase, baby } = await requireBaby();
-    const weight_kg = n(f, "weight_kg"), height_cm = n(f, "height_cm"), head_cm = n(f, "head_cm");
-    if (weight_kg === null && height_cm === null && head_cm === null) return;
+    const fields = parseMeasurementForm((name) => s(f, name), todayStr());
     must((await supabase.from("measurements").insert({
-      baby_id: baby.id, measured_on: s(f, "measured_on") || undefined,
-      weight_kg, height_cm, head_cm, note: s(f, "note"),
-      photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
+      baby_id: baby.id, ...fields, photo_paths: arr(f, "photos").filter((p) => isOwnPath(baby.id, p)),
     })).error);
     revalidatePath("/growth"); revalidatePath("/");
   });
@@ -194,19 +197,29 @@ export async function logDose(f: FormData): Promise<ActionResult> {
 export async function addAppointment(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase, baby } = await requireBaby();
-    const title = s(f, "title"), date = s(f, "date"), time = s(f, "time") || "09:00";
-    if (!title || !date) return;
-    // interpret as app timezone (Asia/Manila by default, UTC+8 has no DST)
-    const offset = process.env.APP_TZ_OFFSET || "+08:00";
+    // The time is read as app-timezone wall-clock time (Asia/Manila by default, UTC+8 has no DST).
+    const fields = parseAppointmentForm((name) => s(f, name), process.env.APP_TZ_OFFSET || "+08:00");
     must((await supabase.from("appointments").insert({
-      baby_id: baby.id, title, starts_at: new Date(`${date}T${time}:00${offset}`).toISOString(),
-      location: s(f, "location"), notes: s(f, "notes"),
+      baby_id: baby.id, title: fields.title, starts_at: fields.startsAt.toISOString(), location: fields.location, notes: fields.notes,
     })).error);
     revalidatePath("/calendar"); revalidatePath("/");
   });
 }
 
-const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+export async function updateAppointment(f: FormData): Promise<ActionResult> {
+  return runAction(async () => {
+    const { supabase } = await requireBaby();
+    const id = requireId(f);
+    const fields = parseAppointmentForm((name) => s(f, name), process.env.APP_TZ_OFFSET || "+08:00");
+    const { data, error } = await supabase.from("appointments").update({
+      title: fields.title, starts_at: fields.startsAt.toISOString(), location: fields.location, notes: fields.notes,
+    }).eq("id", id).select("id");
+    must(error);
+    if (!data?.length) throw new Error("Couldn't save: this appointment may have been removed.");
+    revalidatePath("/calendar"); revalidatePath("/");
+  });
+}
+
 const LOCAL_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 
 /** Reads a datetime-local value as app-timezone wall-clock time and returns the UTC instant. */
@@ -244,17 +257,12 @@ export async function updateMeasurement(f: FormData): Promise<ActionResult> {
   return runAction(async () => {
     const { supabase } = await requireBaby();
     const id = requireId(f);
-    const measuredOn = s(f, "measured_on");
-    if (!measuredOn || !DATE_ONLY.test(measuredOn)) throw new Error("Invalid date.");
-    const weight_kg = n(f, "weight_kg"), height_cm = n(f, "height_cm"), head_cm = n(f, "head_cm");
-    if (weight_kg === null && height_cm === null && head_cm === null) throw new Error("Enter at least one measurement.");
+    const fields = parseMeasurementForm((name) => s(f, name), todayStr());
     await updateRowWithPhotos({
-      supabase, table: "measurements", id,
-      fields: { measured_on: measuredOn, weight_kg, height_cm, head_cm, note: s(f, "note") },
+      supabase, table: "measurements", id, fields: { ...fields },
       removed: arr(f, "removed"), added: arr(f, "photos"),
     });
     revalidatePath("/growth"); revalidatePath("/");
-    redirect("/growth");
   });
 }
 

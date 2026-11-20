@@ -1,19 +1,15 @@
 import GuardedForm from "@/components/GuardedForm";
 import SubmitButton from "@/components/SubmitButton";
-import Link from "next/link";
 import { requireBaby, signUrls, todayStr } from "@/lib/baby";
-import { Card, Details, Field, Polaroids, ghostBtn, inputCls, fmtDate } from "@/components/ui";
+import { Card, Details, Field, SectionHeading, ghostBtn, inputCls, fmtDate } from "@/components/ui";
 import ConfirmActionButton from "@/components/ConfirmActionButton";
 import { Icon } from "@/components/icons";
 import PhotoPicker from "@/components/PhotoPicker";
+import MedicationCard from "./MedicationCard";
+import EmptyNote from "@/components/EmptyNote";
 import MedicationScheduleFields from "@/components/MedicationScheduleFields";
-import { FREQUENCY_DEFAULTS, needsTime, parseStoredTimes } from "@/lib/med-schedule";
-import { formatDoseTime } from "@/lib/notifications/windows";
-import { addDoctorNote, addMedication, deleteRow, stopMedication } from "../actions";
-
-const Heading = ({ children }: { children: React.ReactNode }) => (
-  <h2 className="px-1.5 pt-1 md:col-span-2 font-display text-xl font-semibold">{children}</h2>
-);
+import { FREQUENCY_DEFAULTS } from "@/lib/med-schedule";
+import { addDoctorNote, addMedication, deleteRow } from "../actions";
 
 export default async function Health() {
   const { supabase, baby } = await requireBaby();
@@ -28,7 +24,7 @@ export default async function Health() {
 
   return (
     <>
-      <Heading>Medications</Heading>
+      <SectionHeading>Medications</SectionHeading>
       <Details summary="Schedule a medication">
         <GuardedForm action={addMedication} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
@@ -41,31 +37,10 @@ export default async function Health() {
           <SubmitButton>Save</SubmitButton>
         </GuardedForm>
       </Details>
-      {(meds.data ?? []).map((m) => (
-        <Card key={m.id} title={m.name} icon="pill" tone={m.active ? "mint" : "lav"}
-          right={<span className="text-xs font-bold text-muted">{m.active ? "active" : "stopped"}</span>}>
-          <p className="text-sm font-bold">
-            {m.dose} · {needsTime(m.times) ? "no time set" : parseStoredTimes(m.times).times.map(formatDoseTime).join(", ")} · from {fmtDate(m.start_date)}{m.end_date && ` to ${fmtDate(m.end_date)}`}
-          </p>
-          {m.active && needsTime(m.times) && (
-            <Link href={`/health/medications/${m.id}/edit`} className="flex min-h-11 items-center gap-2 rounded-2xl bg-butter px-3.5 text-[13px] font-extrabold text-[#6b4a00]">
-              <Icon name="info" size={18} className="flex-none" />Set a time. No reminders are sent until you do.
-            </Link>
-          )}
-          <p className="text-xs font-semibold text-muted">{m.email_reminder === false ? "Email reminders off" : "Email reminders on"}</p>
-          {m.notes && <p className="text-[13px] font-semibold text-muted">{m.notes}</p>}
-          <Polaroids urls={m.photo_paths.map((p: string) => urls[p]).filter(Boolean)} />
-          <div className="flex flex-wrap gap-2">
-            <Link href={`/health/medications/${m.id}/edit`} className={ghostBtn}>Edit</Link>
-            {m.active && <GuardedForm action={stopMedication}><input type="hidden" name="id" value={m.id} /><SubmitButton className={ghostBtn}>Stop</SubmitButton></GuardedForm>}
-            <ConfirmActionButton action={deleteRow} data={{ table: "medications", id: m.id }} className={ghostBtn}
-              title="Delete this medication?"
-              message={`${m.name}, its dose history and its photos will be removed. This can't be undone.`}>Delete</ConfirmActionButton>
-          </div>
-        </Card>
-      ))}
+      {(meds.data ?? []).length === 0 && <EmptyNote>No medications yet.</EmptyNote>}
+      {(meds.data ?? []).map((m) => <MedicationCard key={m.id} med={m} urls={urls} />)}
 
-      <Heading>Doctor notes</Heading>
+      <SectionHeading>Doctor notes</SectionHeading>
       <Details summary="Add doctor's note">
         <GuardedForm action={addDoctorNote} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
@@ -79,6 +54,7 @@ export default async function Health() {
           <SubmitButton>Save note</SubmitButton>
         </GuardedForm>
       </Details>
+      {(notes.data ?? []).length === 0 && <EmptyNote>No doctor notes yet.</EmptyNote>}
       {(notes.data ?? []).map((n) => (
         <Card key={n.id} title={`${fmtDate(n.visit_date)}${n.doctor ? ` · ${n.doctor}` : ""}`} icon="diary" tone="lav"
           right={n.clinic ? <span className="text-xs font-bold text-muted">{n.clinic}</span> : undefined}>
